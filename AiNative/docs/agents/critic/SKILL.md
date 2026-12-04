@@ -57,6 +57,7 @@ Review for:
 - Missing edge cases or error paths in test flows
 - Spec gaps vs stated requirements
 - Blast radius vs commit plan (files touched, conflict risk)
+- Closed tool surface: every tool the model can call has typed inputs (the service builds argv and paths from enumerated fields, allow-lists only). A tool that takes a free-form command string, code, or a deny-list-validated path is a **blocking** FAIL, and each risky tool needs a threat-model line (case-insensitive FS, BSD vs GNU tools, symlinks, option abbreviations, recursion, stdin, subprocess network)
 - Test coverage balance (unit vs integration vs E2E per diamond model)
 
 Run verification passes A–D against the plan only — not code.
@@ -117,6 +118,35 @@ Output: loop-back target (Implement | Plan) + prioritized findings + verdict.
 
 ---
 
+## Bug classes, ledger, and stop rule (feature path)
+
+A critic that always looks for one more problem never converges. These rules bound it. They apply to
+every critic pass on a feature, including the implementation review.
+
+**Class.** Every finding carries a `CLASS`: a short slug `<area>/<bug-kind>`, for example
+`run_shell/privacy` or `gates/verified-note`. Two findings are the same class when they are the same
+kind of defect in the same area, whatever their finding ID. The class is the unit the parent counts
+reopens by.
+
+**Ledger.** Keep one per-feature ledger at `.agent/critic/classes.md` in the feature worktree (not
+committed). One row per class: `class | status (open|closed) | passes seen | closing fix | repro`.
+Read the ledger **first**, before reading the diff. Update it at the end of every pass. A class becomes
+`closed` when a fix lands and its repro (the concrete input that showed the defect) no longer fails.
+
+**FAIL only for:**
+
+1. a class that is not in the ledger (a new class);
+2. a regression: the repro of a `closed` class fails again;
+3. an exploit reachable with the default agent prompts, on an `open` class or a new class.
+
+**Everything else is a WARNING, not a FAIL.** A new variant of a `closed` class that is not reachable
+with the default agent prompts goes to `follow-ups.md` (one line: class, variant, repro) and is reported
+as `WARNING`. Do not block on it. A variant of a `closed` class that *is* reachable with the default
+prompts is a FAIL under rule 3 and counts as a reopen of that class.
+
+**Pass cap.** At most **3 critic passes per run** (`CRITIC_PASS: n/3`), where a run is one orchestrator invocation or one UAT round; the parent passes `n`. After pass 3, emit the
+verdict and stop: a FAIL parks the run for a human decision. Do not ask for a fourth pass.
+
 ## Compact report (PIVSA, feature path)
 
 The parent parses these fields from the critic report. Keep severity-grouped findings and overall PASS/FAIL. The worker MUST NOT write `tasks.md` or launch tester/ship.
@@ -125,13 +155,16 @@ The parent parses these fields from the critic report. Keep severity-grouped fin
 FLOW_ID: <id>
 CRITIC: PASS | FAIL
 LOOP_BACK: implement | plan | none
-FINDINGS: <none, or one line each: ID | severity | file:line | summary>
+CRITIC_PASS: <n>/3
+FINDINGS: <none, or one line each: ID | severity | class | file:line | summary>
+WARNINGS: <none, or one line each: class | variant | follow-ups.md entry>
+NEW_CLASSES: <none, or the class slugs added to the ledger this pass>
 SUMMARY: <one paragraph>
 FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 - `PASS` ⇒ `LOOP_BACK: none`.
 - `FAIL` ⇒ `LOOP_BACK: implement` or `plan`. If findings mix both targets, emit `plan` (parent parks).
-- Finding `ID` values are validator finding IDs (`C1`, `C2`, …).
+- Finding `ID` values are validator finding IDs (`C1`, `C2`, …). Every `FINDINGS` line has a `class`.
 - Every report ends with a `FRICTION:` line; grammar in `docs/systems/feature-loop.md` § Compact reports — emit exactly `FRICTION: none` when nothing slowed the step down.
 - Critic implementation review is required after Implementation and before tester runs; FAIL on spec/plan mismatch remains. Worker MUST NOT write `tasks.md` or launch tester/ship.

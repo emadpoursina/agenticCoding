@@ -106,6 +106,31 @@ Optional (not required for every flow): fail-before / pass-after — run a new f
 
 ---
 
+## Test sealing checks (TF-0)
+
+When the Plan includes TF-0 sealing tasks, run these checks **before** the test flows, as flows named
+`TF-0/<check>`, and write each one to `evidence.md` like any other flow. The rule they enforce: tests
+never reach the network, never run long without anyone noticing, and never write outside temp space.
+
+1. **Network scan.** Scan the sandbox `scripts/` tree (and any fixture tree a test executes) for imports
+   of network-capable modules: `urllib`, `socket`, `http`, `requests`, `httpx`, `aiohttp`, or the
+   equivalents in the project's language. Fail if a real one remains. Replace it with an offline stub
+   in the sandbox; do not weaken the scan.
+2. **Subprocess network block.** An in-process network guard does not see a child process. Confirm that
+   subprocesses started by tests run with the network blocked (or only reach stubs, per check 1) by a
+   flow that tries a non-loopback connection from a child process and expects it to fail.
+3. **Time budget.** Record the suite's wall-clock time in the evidence. Fail if it exceeds the budget the
+   Plan declares (default 40 s). A budget failure is a real finding: report the slowest flows, do not
+   just raise the budget.
+4. **Temp-only writes.** No test writes outside a temp directory, and no test uses a fixed shared
+   scratch path. Confirm with the test's own temp-dir fixture, or a flow that checks the working tree
+   for new files after the run.
+
+A TF-0 failure is `LOOP_BACK: implement` (the sandbox or the test needs fixing). It is `LOOP_BACK: plan`
+only when the Plan itself permits network access in tests, which contradicts the rule.
+
+---
+
 ## Re-verification (after Implement loop-back)
 
 ```text

@@ -116,8 +116,15 @@ The wrapper:
 
 ### Edit jobs (default)
 
-Edit jobs pass `--mode accept-edits` only. File edits run unattended; shell commands do **not**
-by default — headless mode cannot prompt, so an unlisted command is auto-denied.
+Edit jobs pass `--mode accept-edits` only. File edits run unattended. Shell access is limited by
+default to `ls head tail wc which python3` (plus python3's PATH location), which the harness always grants
+(`DEFAULT_ALLOW_COMMANDS` in `agy-spawn.py`). Anything else is auto-denied, because headless mode
+cannot prompt for it.
+
+When a worker is auto-denied a command the job actually needs (for example `git log`), the parent
+relaunches once with that command granted through `--allow-command`. That relaunch is a permission
+fix, not a stuck attempt, under the orchestrator's stuck policy. `git` is never default-granted: an
+allow-rule on it grants commit and push, so each job that needs it names it explicitly.
 
 ```bash
 python3 "$HOME/.cursor/skills/antigravity-harness/agy-spawn.py" \
@@ -137,18 +144,18 @@ python3 "$HOME/.cursor/skills/antigravity-harness/agy-spawn.py" \
   -- "<prompt>"
 ```
 
-Emits `--settings '{"permissions":{"allow":["command(node)","command(git)"]}}'`. Duplicates
-collapse, first-seen order is kept. When no `--allow-command` is given, `--settings` is omitted
-entirely, so existing settings behaviour is untouched.
+Emits `--settings` with the default rules first, then the job's own rules, e.g.
+`{"permissions":{"allow":["command(ls)","command(head)","command(tail)","command(wc)","command(which)","command(node)","command(git)"]}}`.
+Duplicates collapse, first-seen order is kept. Scout jobs (`--scout`) never get `--settings`.
 
 **Coverage limit (verified, not theoretical):** a rule matches a **direct** invocation. `command(node)`
 permits `node --version`, but `node --version > out.txt` is auto-denied because the redirect needs a
 shell. Any command using redirects, pipes, `&&`, `bash -c`, or a wrapper falls outside the rule and
 needs `--allow-bypass`. Plan jobs around direct commands, or accept the bypass.
 
-If you pass neither `--allow-command` nor `--allow-bypass`, `report.json` carries a
-`permissionWarning` explaining that shell will be auto-denied. If the CLI actually denies a tool,
-`report.json` sets `autoDenied: true` — add the narrow rule, do not reach for the bypass.
+If you pass neither `--allow-command` nor `--allow-bypass`, `report.json` carries a `permissionWarning`
+naming the default set and saying that anything else is denied. If the CLI actually denies a
+tool, `report.json` sets `autoDenied: true` — add the narrow rule, do not reach for the bypass.
 
 ### `--allow-bypass` (explicit opt-in only)
 

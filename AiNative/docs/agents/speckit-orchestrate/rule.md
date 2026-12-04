@@ -23,6 +23,8 @@
   model — distinct from the Reasoning/Worker model when available — in a
   fresh session. If model independence was not achieved, report it.
 - Hard ban: Parent MUST NOT feed validator Criticals directly to implement; Implement-target failures MUST enter converge first.
+- Stop rules are not confirmations. "Don't ask until UAT" waives confirmation prompts only. The per-class reopen rule (park on the 2nd reopen of a bug class), the critic pass cap (3 per run), and the scope budget (`max(5, N)` added fix tasks) park for a human decision regardless of that instruction.
+- Stuck keys are bug classes, not finding IDs. A new ID in an already-counted class does not reset the count.
 - Parent LOOP_BACK routing:
   - `implement` FAIL → converge (`$ARGUMENTS`) then implement ↔ converge then critic → tester.
   - `plan` or mixed FAIL → park.
