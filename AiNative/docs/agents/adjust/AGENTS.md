@@ -20,11 +20,11 @@ Consulted in strict priority order:
 
 ## Outputs
 
-Two writes:
+Two writes inside the project workspace:
 
-- `.ainative/learnings.md` — append-only findings log for single-sighting findings or proposals without merge targets.
-- `.ainative/adjust/<YYYY-MM-DD>-<card-id>.md` (or `.ainative/adjust/<YYYY>-W<ww>-rollup.md`) — proposal artifact with evidence, merge targets, and rule quotes.
-- Persistent write location: written on a fresh short-lived branch cut from the current base (for both post-merge and non-merge terminal runs); Adjust never commits — the parent commits and ships them via PR. Details: [SKILL.md](./SKILL.md#persistent-write-location-and-branch-lifecycle).
+- `<project>/.ainative/learnings.md` — append-only findings log for `project-rules` and `project-config` sightings (or proposals without merge targets).
+- `.ainative/adjust/<YYYY-MM-DD>-<card-id>.md` (or `.ainative/adjust/<YYYY>-W<ww>-rollup.md`) — proposal artifact with evidence, merge targets, rule quotes, and an `## Upstream (AiNative)` section carrying any `ainative` or `harness` entries (with `<project-slug>/<card-id>` and neutral pointers) for the upstream log `<AINATIVE>/.ainative/learnings.md`.
+- Adjust never writes under `<AINATIVE>` and never runs repository or shipping mechanics; parent shipping (including Change-card filing and upstream routing) is defined in [speckit-orchestrate/SKILL.md](../speckit-orchestrate/SKILL.md#adjust-parent-only).
 - The **parent** files Change cards on the Kanban board from the proposal artifact; Adjust never writes to the board.
 
 ## Supporting files

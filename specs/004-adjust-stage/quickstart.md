@@ -14,7 +14,7 @@ conclusion. No runtime, server, model call, or historical board is required.
 - Working directory: the feature worktree root (the directory containing `AiNative/` and `specs/`).
 - `rg` (ripgrep) or `grep`; each command below is given in `rg` form — substitute `grep -rn` when `rg` is absent.
 - The changed docs from this feature are in the working tree (not necessarily committed).
-- Nothing else: no network, no Hermes install, no worker loop. The loop itself is not wired (spec § Assumptions).
+- Nothing else: no network, no Hermes install, no worker loop wired into the runtime. The **documentation** is wired — `speckit-orchestrate/SKILL.md` now tells a parent to append `## Metrics` and dispatch Adjust — but the live Hermes install does not read that step yet (spec § Assumptions).
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"   # or the worktree root you were given
@@ -341,6 +341,13 @@ pre-created `.ainative/` file or directory, no new file outside the docs tree,
 and no `.cursor/commands/*.md` **body** change.
 
 ```bash
+ls -d AiNative/.ainative 2>/dev/null   # expect: nothing (not pre-created)
+```
+
+`AiNative/.ainative/` is created on the first real Adjust run in that repo, never
+by this feature.
+
+```bash
 git diff AiNative/.cursor/commands/ | rg '^[-+]' | rg -v '^(---|\+\+\+)'
 ```
 
@@ -363,6 +370,111 @@ Give a reader **only** `AiNative/docs/systems/feature-loop.md` and
 **Expected**: all five answered, with the policy in those two places (formats may
 be linked). Any "I'd need to check the skill/harness doc for that" on questions
 1–5 is a failure.
+
+---
+
+## TF-13 — Routing by target class, no git/PR in the skill (FR-045–FR-053, AC-15, SC-011)
+
+```bash
+rg -n 'AINATIVE|upstream' AiNative/docs/agents/adjust/
+```
+
+**Expected**: the routing split is stated — `project-rules` / `project-config` ⇒
+the project's `.ainative/learnings.md`; `ainative` / `harness` ⇒
+`<AINATIVE>/.ainative/learnings.md` — with `<AINATIVE>` resolved per
+`speckit-orchestrate/SKILL.md` § Skill path resolution and never a hard-coded
+`AiNative/…` path.
+
+```bash
+rg -n 'project-slug|leakage|secret|client' AiNative/docs/agents/adjust/
+rg -n 'Upstream \(AiNative\)' AiNative/docs/agents/adjust/ specs/004-adjust-stage/contracts/
+```
+
+**Expected**: the project-qualified card id `<project-slug>/<card-id>`, the
+leakage rule (observation + a neutral evidence pointer only — no project path,
+code, secret, or client content), and the fixed artifact section anchor
+`## Upstream (AiNative)`.
+
+```bash
+rg -n 'git |commit|push|pull request|open a PR|worktree' AiNative/docs/agents/adjust/
+```
+
+**Expected**: **no output**. The adjust skill carries a branch/commit/push/PR
+paragraph today (`SKILL.md` § Persistent write location and branch lifecycle,
+plus the matching `rule.md` bullet); it must move to the orchestrator, leaving
+one sentence and a link.
+
+```bash
+rg -ni 'adjust' AiNative/docs/systems/feature-loop.md | \
+  rg -i 'branch|commit|push|pull request|open a pr|worktree'
+```
+
+**Expected**: the `job` card-path row only (~line 132), which describes the job
+path's own ship and mentions Adjust only to say the path has none — pre-existing
+prose, out of FR-048's scope. Any other hit (the roll-up's delivery paragraph is
+the current offender, ~line 413) is a failure: shipping the upstream section and
+the roll-up artifact belongs to the orchestrator, linked from one sentence. Only
+Adjust-related lines are tested, because the same file legitimately documents the
+ordinary `ship` step. The three U1 route cases live only in
+`speckit-orchestrate/SKILL.md`.
+
+**Read**: step 1 says a job card is not a per-card trigger except `STEP: rollup`,
+and the roll-up section says it runs per project **and** in AiNative.
+
+---
+
+## TF-14 — The Critic contract matches its owner (FR-054, AC-16)
+
+```bash
+rg -n 'CRITIC_PASS|NEW_CLASSES|WARNINGS' \
+  AiNative/docs/agents/critic/SKILL.md \
+  AiNative/docs/systems/feature-loop.md \
+  AiNative/docs/agents/speckit-orchestrate/SKILL.md
+```
+
+**Expected**: all three tokens in all three files. In `critic/SKILL.md` they are
+the contract; in the other two they sit inside the Critic contract only — the
+loop document's `Critic:` line and the orchestrator's `Critic returns` block —
+each also carrying `FRICTION` and the `class` column in `FINDINGS`. Both
+restatements point at `critic/SKILL.md` as the owner.
+
+Baseline to paste in the PR body (measured in this worktree before the change):
+the orchestrator has 2 hits (`CRITIC_PASS` ~550, `WARNINGS` ~554), neither inside
+the `Critic returns` block (~937), and `NEW_CLASSES` is absent there entirely;
+`feature-loop.md`'s `Critic:` line (~310) has none of the four.
+
+---
+
+## TF-15 — The orchestrator runs the stage (FR-055–FR-060, AC-17, SC-012)
+
+```bash
+rg -n '## Metrics|Adjust' AiNative/docs/agents/speckit-orchestrate/SKILL.md
+```
+
+**Expected** (read each hit):
+
+| Element | Must say |
+|---|---|
+| Metrics append | at every terminal state (merged, blocked, parked, killed, abandoned), **before** Adjust is dispatched |
+| Editor-host stand-in | the concrete file `specs/<flow>/metrics.md` when there is no board card |
+| Dispatch | a fresh worker session on the Validation profile; feature and change paths; job path **no** per-card Adjust |
+| Non-blocking | never gates or delays merge, never changes the run's final status |
+| One per stop | exactly one Adjust per terminal stop; a parked-then-resumed card is not double-logged |
+| Shipping | after `ADJUST: ok`, the three U1 route cases, then one Change card per proposal; `no-findings` ⇒ no PR |
+| `keep-local` | runs and writes, pushes and PRs nothing, and says so in the report |
+| Roll-up | routes a `STEP: rollup` job card only; scheduling is the operator's or the adapter's |
+
+```bash
+rg -n 'two or more distinct cards|merge target|loops\.tester' \
+  AiNative/docs/agents/speckit-orchestrate/SKILL.md
+```
+
+**Expected**: no output, or a single link line to the owning document. A copy of
+the threshold, the `FRICTION` grammar, or the `## Metrics` schema in the
+orchestrator is a FAIL (FR-060, link-not-restate).
+
+Baseline: `rg -n 'Adjust|## Metrics' AiNative/docs/agents/speckit-orchestrate/SKILL.md`
+returns nothing today.
 
 ---
 
@@ -447,16 +559,24 @@ waits.
 | Metrics block omits `n/a` for absent stages | D1 granularity rule lost |
 | Roll-up lists a duplicate card for a recurring finding | FR-031 handled as "file again" |
 | Changelog entry missing the roll-up or the adapter notes | FR-044 partial |
+| An `ainative`/`harness` finding documented as landing in the project log | U1 routing missing (TF-13) |
+| A branch/commit/push/PR sentence inside `docs/agents/adjust/` | U1 shipping mechanics not moved to the orchestrator (TF-13) |
+| `rg` still shows the old Critic shape in the loop document or the orchestrator | U2 not applied in both places (TF-14) |
+| The orchestrator still asks only for `FRICTION` | U3 wiring missing (TF-15) |
+| The orchestrator restates the two-card threshold or the metrics fields | FR-060 violated (link, don't restate) |
 
 ---
 
 ## Definition of done for the tester
 
-1. TF-1 … TF-12 run, with command + output pasted into the PR body.
+1. TF-1 … TF-15 run, with command + output pasted into the PR body.
 2. Scenarios A–E answered in writing, each naming the document line that produces
    the outcome.
-3. `git status` shows only the plan's file allowlist — `AiNative/docs/**`,
-   `AiNative/CHANGELOG.md`, and the two `.cursor/commands/{critic,tester}.md`
-   `description:` frontmatter lines — with no `.cursor` wrapper-body change.
+3. `git status` shows only the plan's file allowlist — `AiNative/docs/**`
+   (including the `speckit-orchestrate/SKILL.md` metrics-append, Adjust-dispatch,
+   route-case, and Critic-block edits), `AiNative/CHANGELOG.md`, and the two
+   `.cursor/commands/{critic,tester}.md` `description:` frontmatter lines — with
+   no `.cursor` wrapper-body change and **no pre-created `AiNative/.ainative/`**
+   (`learnings.md` or `adjust/`).
 4. Report `TESTER: PASS` with `EVIDENCE: specs/004-adjust-stage/` references, or
    `FAIL` with the failing TF id in `FINDINGS`.

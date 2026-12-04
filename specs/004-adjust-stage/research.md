@@ -206,6 +206,17 @@ cannot provide (append-only historical records, and read-only when mounted).
 `## Weekly Adjust roll-up` sections), with the wire formats in
 `specs/004-adjust-stage/contracts/metrics-block.md` and `…/contracts/rollup-card.md`.
 
+**Ownership split (amended after UAT round 1)**: the loop document owns the
+*schema* — the field set, the closed UAT reason set, the `unknown`/`n/a` rules,
+the derivation rules, and the before/after comparison rule. It does **not** own
+the *trigger*: when the parent appends the block is a dispatch decision, so it
+lives in `docs/agents/speckit-orchestrate/SKILL.md` (FR-055), which links back to
+§ Per-card metrics for the fields and restates none of them. The earlier reading
+— "the `## Metrics` writer lives only in `feature-loop.md`" — was wrong once the
+stage was wired: a methodology document cannot tell a parent *when* to write.
+The same split applies to the `FRICTION` grammar (owned by § Compact reports) and
+the recurrence threshold (owned by `adjust/rule.md`).
+
 **Rationale**: spec § Assumptions — the loop document stays the single graph.
 Both definitions are short (a field list and a cadence), and splitting them into
 new system docs would create a second place that describes the loop.
@@ -291,12 +302,18 @@ FLOW_ID: <flow id>
 ADJUST: ok | no-findings | blocked
 EVIDENCE_USED: card, reports | card, reports, bundle:<path> | card
 LEARNINGS: <count appended, or 0>
+UPSTREAM: none | <count in the artifact's ## Upstream (AiNative) section>
 PROPOSALS: <none, or one line each: P<n> | target-class | target ref | merge-target-or-none | evidence-ref>
 ARTIFACT: <path, or none>
 SUMMARY: <one paragraph>
 FRICTION: <target-class> | <observation> | <evidence-ref>
 STATUS: ok | stuck | blocked
 ```
+
+`UPSTREAM` was added in the UAT-round-2 amendment (see D13): it is the parent's
+signal that the artifact carries upstream entries to ship, and it deliberately
+carries no branch, commit, or PR decision — those belong to the parent, not to
+Adjust.
 
 `FRICTION` is either that three-field line or exactly `FRICTION: none` — two
 forms, no `| none` tail (the contract's single statement is
@@ -305,6 +322,9 @@ forms, no `| none` tail (the contract's single statement is
 `ADJUST: no-findings` is the explicit empty outcome (FR-018) and still carries
 `STATUS: ok`. A park is `STATUS: blocked` with the follow-up item named in
 `SUMMARY`; the parent records the follow-up and completes the card (clarified).
+
+The actual written lines live in [contracts/adjust-report.md](./contracts/adjust-report.md);
+this block records the decision, and the contract wins on field wording.
 
 **Rationale**: keeps the existing `FLOW_ID`/`ARTIFACTS`/`STATUS`/`SUMMARY`
 skeleton, adds the one verdict field the parent must branch on, and puts the
@@ -413,3 +433,130 @@ the exact anti-pattern FR-042 names.
    editing — frontmatter `description` only (they are thin wrappers).
 
 No `NEEDS CLARIFICATION` markers remain.
+
+---
+
+## D13 — Upstream routing: one log per target class, three parent-side ship cases (UAT U1)
+
+**Decision**: learnings entries are routed by target class, and the parent — never
+Adjust — ships the upstream ones with one of three documented mechanisms.
+
+| Target class | Log | Card id form | Shipped by |
+|---|---|---|---|
+| `project-rules`, `project-config` | `<project>/.ainative/learnings.md` | `<card-id>` | parent's existing `adjust/<card>` branch + PR |
+| `ainative`, `harness` | `<AINATIVE>/.ainative/learnings.md` | `<project-slug>/<card-id>` | parent, per the route case below |
+
+**The three parent branches** (stated once in
+`speckit-orchestrate/SKILL.md`, linked — not restated — from the neutral docs):
+
+1. `<AINATIVE>`'s git toplevel **is** the project repo (umbrella layout, as in
+   this repo where `AiNative/` sits inside `agenticCoding`): one `adjust/<card>`
+   branch and one PR carry both logs. Verified on this machine:
+   `git -C AiNative rev-parse --show-toplevel` resolves to the umbrella repo
+   root, not to `AiNative/`.
+2. `<AINATIVE>` is a writable git checkout with a pushable remote: the parent
+   creates a separate worktree plus a short-lived branch
+   `adjust/<project-slug>-<card>`, appends the upstream entries to
+   `<AINATIVE>/.ainative/learnings.md`, commits, pushes, and opens a PR against
+   AiNative's base. It never writes into that checkout's working tree — the same
+   rule the loop already applies to feature worktrees.
+3. Otherwise — read-only mount (`/opt/data/mnt/AiNative` in the Hermes runtime),
+   no remote, or not a git repo: the entries stay in the project's artifact under
+   `## Upstream (AiNative)` and a Change card is filed for the operator to carry
+   them over. Still `ADJUST: ok` (FR-050): an upstream route that cannot ship is a
+   routing outcome, not a worker failure.
+
+**Why Adjust writes only the artifact section**: the adjudication that settled U1
+keeps the skill free of git and PR instructions. Adjust emitting a branch, a
+commit, or a PR would put merge mechanics in a worker that must never gate a
+merge, and would break the neutrality of `feature-loop.md`. So Adjust writes the
+section; the parent reads `UPSTREAM:` from the report and decides the route.
+
+**Recurrence across projects**: upstream keys are read from
+`<AINATIVE>/.ainative/learnings.md`. Two projects can both have card `0412`, so
+the id is written `<project-slug>/<card-id>` (FR-046); without that, two
+unrelated sightings in different projects would inflate one key to "2 distinct
+cards" and promote a rule from noise. Entries present only on an unmerged Adjust
+PR are ignored (FR-051) — otherwise a proposal currently under review would
+satisfy its own threshold.
+
+**Leakage rule**: an upstream entry carries the observation plus a neutral
+evidence pointer (`card:<project-slug>/<card-id>`, a report *kind*, a metric),
+never a project path, code, secret, or client content (FR-047). AiNative is the
+shared upstream of every managed project, so a leaked path there is visible to
+all of them.
+
+**Alternatives considered**: (a) *one log total, in the project* — this is the
+UAT-1 defect: `ainative`/`harness` findings then never recur across projects;
+(b) *one log total, in AiNative* — rejected: project facts would leave the
+project repo, and the runtime mounts AiNative read-only, so the common case could
+not write at all; (c) *Adjust ships the upstream branch itself* — rejected
+(worker must not run git/PR, FR-048); (d) *a per-project subdirectory under
+`<AINATIVE>/.ainative/`* — rejected as more surface for no gain, since the
+project-qualified card id already prevents collisions.
+
+**Evidence for the defect** (checked in this worktree):
+
+```bash
+rg -n 'AINATIVE|upstream' AiNative/docs/agents/adjust/   # no routing language today
+```
+
+---
+
+## D14 — Orchestrator wiring: the parent owns *when*, and three choices that follow (UAT U3)
+
+**Decision**: `speckit-orchestrate/SKILL.md` gains the dispatch step and three
+bounded rules; it gains no new vocabulary beyond what the owner documents
+already define.
+
+**Why the orchestrator and not `feature-loop.md`**: the loop document says what
+the loop *is*; the orchestrator is the only document a parent actually follows.
+UAT-1 found the orchestrator requiring `FRICTION` and never dispatching Adjust,
+so the stage was documented and uninvoked. The dispatch therefore goes where the
+parent reads it, and the loop document only gains a link.
+
+**Choice 1 — the editor-host card stand-in is `specs/<flow>/metrics.md`.** Editor
+hosts have no Kanban card, so "append the `## Metrics` block to the card" needs a
+concrete file or it will be skipped. The run's spec directory is the only durable
+per-run record such a host has (`specs/<flow>/` already holds `spec.md`,
+`plan.md`, `tasks.md`, `evidence.md`), so the block goes in `metrics.md`, same
+field set, same `closed_at` anchor. The job path has no per-card Adjust and no
+spec directory, so no stand-in is defined for it; job cards on a board keep
+writing the block on the card.
+
+**Choice 2 — exactly one Adjust per terminal stop.** A card can stop more than
+once (parked by the stuck policy, resumed, then killed). Dispatching after each
+stop would log the same sighting twice, and recurrence counts entries by card, so
+a double-logged card would not inflate the threshold — but it *would* double the
+proposal lines and the Change cards. The parent therefore records the `closed_at`
+of the stop it dispatched for and does not redispatch for the same stop
+(FR-058). This mirrors the critic's pass cap: a run, not a dispatch, is the unit.
+
+**Choice 3 — `keep-local` keeps outputs and proposals local.** The flag already
+means "do not push, do not open a PR" for the rest of the loop. Making Adjust an
+exception would either leak a PR the operator opted out of, or silently drop the
+proposals. So Adjust still runs and still writes; the parent skips push, PR, and
+Change cards, and the report says the outputs are on the local `adjust/<card>`
+branch (FR-059). The recurrence cost is accepted: a local-only log is invisible to
+the next card until it is pushed, which is exactly what `keep-local` asks for.
+
+**Not restated in the orchestrator** (FR-060): the two-distinct-card threshold
+(owner: `adjust/rule.md`), the `FRICTION` grammar (owner: `feature-loop.md` §
+Compact reports), and the `## Metrics` schema (owner: `feature-loop.md` §
+Per-card metrics). The orchestrator links to each; TF-15 greps for a copy.
+
+**Alternatives considered**: (a) *the parent appends metrics and runs Adjust
+inside one step* — rejected: FR-007 makes Adjust a fresh worker on the Validation
+profile, and a parent-side Adjust is how a rule change would ride along with a
+merge decision; (b) *dispatch Adjust before the card closes* — rejected: it would
+sit on the merge path (FR-006); (c) *one Adjust per card, ever* — rejected: a
+resumed card's later stop has genuinely new evidence; (d) *skip Adjust entirely
+under `keep-local`* — rejected: it would make the flag silently disable the
+stage, and the spec's non-blocking contract is about shipping, not about running.
+
+**Evidence for the defect** (checked in this worktree):
+
+```bash
+rg -n 'Adjust|## Metrics' AiNative/docs/agents/speckit-orchestrate/SKILL.md   # no output
+rg -n 'CRITIC_PASS|NEW_CLASSES|WARNINGS' AiNative/docs/agents/speckit-orchestrate/SKILL.md   # 2 hits, neither in the Critic returns block
+```

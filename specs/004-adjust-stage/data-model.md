@@ -25,6 +25,8 @@ in the compact report.
 | `path` | `feature \| change \| rollup` | Per-card runs are `feature`/`change` only; `rollup` for the weekly artifact (D2, spec Assumptions) |
 | `terminal_state` | `merged \| blocked \| parked \| killed \| abandoned` | The card's state at dispatch; `merged` requires a UAT pass on the same head (FR-004/FR-005) |
 | `exit_checks` | `card-data`, plus `reports`, plus optional `bundle:<ref>` | Input classes actually used, in priority order (FR-009/FR-010) |
+| `routes` | list of `project \| upstream` | Which logs this run appended to; `upstream` only when an `ainative`/`harness` entry survived (FR-045) |
+| `upstream_entries` | integer ≥ 0 | Entries written to the artifact's `## Upstream (AiNative)` section; `0` ⇒ report line `UPSTREAM: none` (FR-048) |
 | `verdict` | `ok \| no-findings \| blocked` | `no-findings` is the explicit empty outcome (FR-018) |
 | `learnings_written` | integer ≥ 0 | Count of entries appended, not count of lines |
 | `proposals` | list of `Proposal` ids | `none` when empty |
@@ -64,7 +66,8 @@ One observation drawn from evidence. Never a file of its own — it becomes a
 | `slug` | string | 3–6 kebab-case words, stable across runs |
 | `observation` | string | One sentence, no `|` character |
 | `evidence` | list | Each item `card:<id>`, `report:<path>`, `metric:<field>=<value>`, or `transcript:<path>` |
-| `cards` | list of card ids | Distinct cards the finding was seen on; drives recurrence (FR-020) |
+| `cards` | list of card ids | Distinct cards the finding was seen on; drives recurrence (FR-020). Upstream findings use `<project-slug>/<card-id>` (FR-046) |
+| `route` | `project \| upstream` | Derived from `target_class`: `project-rules`/`project-config` ⇒ `project`; `ainative`/`harness` ⇒ `upstream` (FR-045) |
 | `first_seen` / `last_seen` | ISO date | `last_seen` ≥ `first_seen` |
 
 **Validation**: `evidence` non-empty for anything that becomes a `Proposal`
@@ -97,9 +100,13 @@ log entry — the `###` shape appears only inside a proposal artifact's inline
 | Rule | Source |
 |---|---|
 | File is distinct from the rules file — evidence vs decision | FR-024 |
+| Home depends on `target_class`: project classes ⇒ `<project>/.ainative/learnings.md`; `ainative`/`harness` ⇒ `<AINATIVE>/.ainative/learnings.md` | FR-045 |
+| Upstream card ids are project-qualified (`<project-slug>/<card-id>`) | FR-046 |
+| Upstream entries carry no project path, code, secret, or client content | FR-047 |
 | Appended, never rewritten; a superseded entry keeps its lines and gains `status: superseded` | FR-023, D5 |
 | `key` is unique per file; a second sighting appends to `cards` and bumps `last_seen` | FR-020 |
-| Recurrence is computed by grouping entries on `key` and unioning `cards` | FR-020 |
+| Recurrence is computed by grouping entries on `key` and unioning `cards`, reading the log the key's class routes to | FR-020, FR-051 |
+| Entries that exist only on an unmerged Adjust PR are ignored until that PR merges | FR-051 |
 
 ---
 
@@ -244,6 +251,42 @@ artifact means **unknown** (FR-011), so Adjust's report must distinguish
 
 ---
 
+## 10. UpstreamEntry (learnings entry routed by target class)
+
+An entry whose `target_class` is `ainative` or `harness`. Same fields as § 3,
+plus the routing attributes below; it lives in the upstream log, not the project
+log, and is carried in the artifact section `## Upstream (AiNative)`.
+
+| Field | Rule |
+|---|---|
+| `log` | `<AINATIVE>/.ainative/learnings.md` — resolved from the AiNative repo root (FR-045), never a hard-coded `AiNative/…` path |
+| `card` | `<project-slug>/<card-id>` — project-qualified, so distinct cards count across projects without collision (FR-046) |
+| `evidence` | Neutral pointer only: `card:<project-slug>/<card-id>`, a report *kind*, a metric. No project path, code, secret, or client content (FR-047) |
+| `observation` | One sentence, portable to every project — no client or feature specifics beyond what the target class needs |
+| `finding key` | `<target-class>/<normalized-target-ref>/<slug>`; `target-class` is `ainative` or `harness`, so an upstream key can never collide with a project key |
+| `route` | `upstream`; the shipping case (`umbrella`, `separate-checkout`, `artifact-only`) is recorded by the **parent** when it ships, not by Adjust |
+
+**Artifact section** (in `.ainative/adjust/<YYYY-MM-DD>-<card-id>.md`, owned by
+[contracts/proposal-artifact.md](./contracts/proposal-artifact.md) § 1.1):
+
+```markdown
+## Upstream (AiNative)
+
+### <target-class>/<normalized-target-ref>/<slug>
+- card: <project-slug>/<card-id>
+- target: <ainative|harness> → <target-ref>
+- evidence: card:<project-slug>/<card-id>, report:<kind>
+- observation: <one sentence, leak-free>
+- recurrence: <distinct cards from the merged upstream log> (threshold 2)
+```
+
+**Validation**: an upstream entry never appears in the project log; Adjust never
+writes `<AINATIVE>` itself (FR-048). If the parent cannot ship the section (read-only
+mount, no remote, not a git repo), the section stays in the artifact, a Change card
+is filed, and the run is still `ok` (FR-049c, FR-050).
+
+---
+
 ## Relationships
 
 ```mermaid
@@ -259,6 +302,8 @@ erDiagram
   WEEKLY_ROLLUP ||--o{ ADJUST_RUN : aggregates
   WEEKLY_ROLLUP ||--o{ METRIC_RECORD : reads
   ADJUST_RUN ||--o| SESSION_BUNDLE : may-read
+  ADJUST_RUN ||--o{ UPSTREAM_ENTRY : routes
+  UPSTREAM_ENTRY }o--|| UPSTREAM_LOG : appended-by-parent
 ```
 
 **Cardinalities that carry a rule**: `FINDING → PROPOSAL` is `0..1` and only
@@ -283,3 +328,9 @@ direction (Adjust never writes metrics).
 5. **Identity is the key, not the wording.** Recurrence and duplicate-proposal
    detection group on `finding_key`, so rewording does not create a new finding
    and identical wording on two targets does not merge them (FR-020, D8).
+6. **Routing follows the target class, not the run.** A `project-rules` finding
+   never enters the upstream log and an `ainative` finding never enters the
+   project log, whatever the layout of the repositories (FR-045).
+7. **Adjust writes one tree.** Its writes are confined to the project worktree;
+   `<AINATIVE>` is written only by the parent, and only in the shipped cases
+   (FR-048, FR-049).

@@ -1,6 +1,6 @@
 # Contract: proposal artifact and learnings log
 
-**Feature**: `specs/004-adjust-stage` | **Requirements**: FR-012–FR-017, FR-019–FR-024 | **Plan**: [../plan.md](../plan.md) (W1, W6) | **Research**: [../research.md](../research.md) (D5, D8)
+**Feature**: `specs/004-adjust-stage` | **Requirements**: FR-012–FR-017, FR-019–FR-024, FR-045–FR-049 | **Plan**: [../plan.md](../plan.md) (W1, W6, W11) | **Research**: [../research.md](../research.md) (D5, D8, D13)
 
 Adjust's only writes. Both live under `.ainative/` in the managed project's
 repository (AiNative's own copies under `AiNative/.ainative/`). Neither file is
@@ -75,9 +75,54 @@ Path: `.ainative/adjust/<YYYY-MM-DD>-<card-id>.md` — date = run date UTC, card
 
 ---
 
+## 1.1 `## Upstream (AiNative)` section (FR-045–FR-049)
+
+Present only when at least one `ainative` or `harness` finding survived this run.
+It is the only place Adjust writes upstream material: Adjust never writes
+`<AINATIVE>` and never runs git (FR-048). The parent reads the report's
+`UPSTREAM:` count, then ships the section by one of the three routes below.
+
+```markdown
+## Upstream (AiNative)
+
+### ainative/skill:critic/no-class-column
+- card: acme-portal/0412
+- target: ainative → skill:critic
+- evidence: card:acme-portal/0412, report:critic
+- observation: The Critic report contract drifted from its owner after a merge.
+- recurrence: 2 (threshold 2) — merged upstream log only
+```
+
+| Field | Rule |
+|---|---|
+| Heading | The literal `## Upstream (AiNative)` — a fixed anchor other docs link to |
+| `card` | `<project-slug>/<card-id>`, project-qualified so distinct cards count across projects (FR-046) |
+| `target` | `ainative` or `harness` only; a `project-*` finding in this section is a defect |
+| `evidence` | Neutral pointer only — `card:<project-slug>/<card-id>`, a report *kind*, a metric. No project path, source code, secret, credential, client name, or client content (FR-047) |
+| `observation` | One sentence that makes sense in every project, with any pipe character replaced by `/` |
+| `recurrence` | Counted from `<AINATIVE>/.ainative/learnings.md`; entries present only on an unmerged Adjust PR are ignored (FR-051) |
+
+**Parent ship routes** (stated once in `docs/agents/speckit-orchestrate/SKILL.md`,
+referenced here — any branch/commit/push/PR instruction in this file is a defect):
+
+| Case | Parent does |
+|---|---|
+| `<AINATIVE>`'s git toplevel is the project repo (umbrella layout) | one `adjust/<card>` branch + one PR carry both logs |
+| `<AINATIVE>` is a writable checkout with a pushable remote | separate worktree + `adjust/<project-slug>-<card>` branch in `<AINATIVE>`, append, commit, push, PR against AiNative's base; never writes that checkout's working tree |
+| read-only mount, no remote, or not a git repo | section stays in the artifact, one Change card filed for the operator; still `ADJUST: ok` (FR-050) |
+
+Under `keep-local` the parent pushes nothing and opens no PR, and the report says
+the outputs are on the local `adjust/<card>` branch (FR-059).
+
+---
+
 ## 2. Learnings log
 
-Path: `.ainative/learnings.md`. Append-only; never rewritten.
+Path: `.ainative/learnings.md` in the managed project — project classes only.
+The upstream log (`ainative`, `harness`) is
+`<AINATIVE>/.ainative/learnings.md`, written by the **parent** from the artifact's
+`## Upstream (AiNative)` section, with project-qualified card ids (FR-045, FR-046).
+Both are append-only; never rewritten.
 
 ```markdown
 # Learnings
@@ -129,10 +174,11 @@ descriptive of the finding, not of the card).
 
 | Artifact | Writer | When |
 |---|---|---|
-| Proposal artifact | Adjust worker | end of the Adjust step |
-| Learnings log | Adjust worker | step 7, before the artifact |
+| Proposal artifact (incl. `## Upstream (AiNative)` section) | Adjust worker | end of the Adjust step |
+| Learnings log (project classes) | Adjust worker | step 7, before the artifact |
+| Upstream log `<AINATIVE>/.ainative/learnings.md` | **parent only** | when it ships the artifact section, per the FR-049 route |
 | Change card | **parent** | after reading the report; one per proposal line |
-| Card `## Metrics` block | **parent** | when the card reaches its terminal state, before Adjust is dispatched |
+| Card `## Metrics` block (or `specs/<flow>/metrics.md` on editor hosts) | **parent** | when the card reaches its terminal state, before Adjust is dispatched |
 | Base-branch copy of `.ainative/adjust/*` and `learnings.md` | **parent** | in the existing post-merge base sync; best-effort, never blocking |
 
 If the base-branch copy fails, the artifact stays attached to the card and the
@@ -141,7 +187,7 @@ lost and no card is held.
 
 ---
 
-## Acceptance (checked by TF-5, TF-6)
+## Acceptance (checked by TF-5, TF-6, TF-13)
 
 - Artifact path, header fields, and the six rejection rules appear in
   `adjust/SKILL.md` + `rule.md` (or a sibling file in the folder, linked one
@@ -150,3 +196,7 @@ lost and no card is held.
   skill folder; `feature-loop.md` links to them instead of restating them.
 - The proposal shape requires exactly one target class, ≥ 1 evidence item, ≥ 2
   distinct cards, a merge target, and an `existing rule quote`.
+- The `## Upstream (AiNative)` section shape, the project-qualified card id, the
+  leakage rule, and the three parent ship routes appear here; the routes are
+  summarised, with no branch/commit/push/PR instruction in the adjust skill or
+  in `docs/systems/**` (FR-048).

@@ -305,7 +305,7 @@ Implement: `IMPLEMENT_STATUS`, `TASKS_DONE`, `TASKS_OPEN`, `BLOCKER`, `SUMMARY`,
 
 Converge: `FLOW_ID`, `CONVERGE_OUTCOME: converged|tasks_appended|blocked`, `FINDINGS`, `FINGERPRINT: <sorted source-refs> | <sorted validator-ids or "none">`, `PHASE_APPENDED`, `TASKS_APPENDED`, `BLOCKER`, `SUMMARY`, and a FRICTION line — grammar above. Source-refs in FINDINGS / appended tasks remain spec/plan/constitution only (`FR-###`, `US#/AC#`, `plan: …`, `Constitution …`). Validator IDs appear in the task description only (`[tester: flow-2]`, `[critic: C1]`, `[pr-review: C1]`); MUST NOT invent PR-review source-refs.
 
-Critic: `FLOW_ID`, `CRITIC: PASS | FAIL`, `LOOP_BACK: implement | plan | none`, `FINDINGS: <none, or one line each: ID | severity | file:line | summary>`, `SUMMARY`, and a FRICTION line — grammar above. PASS ⇒ `LOOP_BACK: none`. FAIL mixed implement+plan ⇒ emit `plan` (parent parks). Worker MUST NOT write `tasks.md` or launch tester/ship.
+Critic (owner: [critic/SKILL.md](../agents/critic/SKILL.md#compact-report-pivsa-feature-path)): `FLOW_ID`, `CRITIC: PASS | FAIL`, `LOOP_BACK: implement | plan | none`, `CRITIC_PASS: <n>/3`, `FINDINGS: <none, or one line each: ID | severity | class | file:line | summary>`, `WARNINGS: <none, or one line each: class | variant | follow-ups.md entry>`, `NEW_CLASSES: <none, or the class slugs added to the ledger this pass>`, `SUMMARY`, and a FRICTION line — grammar above. PASS ⇒ `LOOP_BACK: none`. FAIL mixed implement+plan ⇒ emit `plan` (parent parks). Worker MUST NOT write `tasks.md` or launch tester/ship.
 
 Tester: `FLOW_ID`, `TESTER: PASS | FAIL`, `LOOP_BACK: implement | plan | none`, `EVIDENCE: specs/<flow>/evidence.md`, `FINDINGS: <none, or one line each: flow-id | problem | fix needed>`, `SUMMARY`, and a FRICTION line — grammar above. PASS ⇒ `none`. Assertion/code failures default to `implement` when omitted. `<flow>` is the Spec Kit feature directory basename from `feature.json`, not `BRANCH`.
 
@@ -315,7 +315,7 @@ pr-reviewer (after `SHIP: ok`, feature and change only): `FLOW_ID`, `VERDICT: AP
 
 Ship: `SHIP: ok|blocked|declined`, `PR: <PR URL, or none>`, `WALKTHROUGH: <included|none|blocked>`, `EVIDENCE: included|none`, `SUMMARY`, and a FRICTION line — grammar above (emitted by the parent). After a first `SHIP: ok`, later passes on the same run MUST reuse `PR` (same URL). `SHIP: declined` only for `keep-local`. `SHIP: blocked` does not launch pr-reviewer.
 
-Adjust: `FLOW_ID`, `ADJUST: ok|no-findings|blocked`, `EVIDENCE_USED`, `LEARNINGS`, `PROPOSALS`, `ARTIFACT`, `SUMMARY`, and a FRICTION line — grammar above.
+Adjust: `FLOW_ID`, `ADJUST: ok|no-findings|blocked`, `EVIDENCE_USED`, `LEARNINGS`, `UPSTREAM: none | <count>`, `PROPOSALS`, `ARTIFACT`, `SUMMARY`, and a FRICTION line — grammar above.
 
 Job skills: whatever report the named skill defines (`STATUS: ok|stuck|blocked`, `SUMMARY`, files changed at minimum), and a FRICTION line — grammar above.
 
@@ -400,7 +400,7 @@ To evaluate whether an accepted Change card produced a measurable improvement:
 
 ## Weekly Adjust roll-up
 
-A weekly cross-card aggregation that finds recurring friction, unaccepted proposals, and stage friction across cards. It is an ordinary Kanban card on the board, not an in-process step: visible, skippable, and run by the same `adjust` skill in `STEP: rollup` mode.
+A weekly cross-card aggregation that finds recurring friction, unaccepted proposals, and stage friction across cards. It runs **per project** against `<project>/.ainative/learnings.md` and **in AiNative** against `<AINATIVE>/.ainative/learnings.md` (ranking upstream targets from upstream entries plus cards' `## Metrics` blocks). It is an ordinary Kanban card on the board, not an in-process step: visible, skippable, and run by the same `adjust` skill in `STEP: rollup` mode.
 
 ### Scheduling and ownership
 
@@ -410,7 +410,7 @@ A weekly cross-card aggregation that finds recurring friction, unaccepted propos
 - **Week membership:** A card belongs to the week its `## Metrics` `closed_at` timestamp falls in (anchored on terminal state, not when Adjust ran or the PR opened). A late or resumed Adjust run never moves a card between weeks, and no card is counted twice.
 - **Skip semantics:** The operator may skip or delete the roll-up card without affecting any other card in the loop. The next roll-up reports the skipped week in its `gaps:` line with no back-fill or catch-up run.
 - **Empty weeks:** If a week produces no terminal cards or Adjust runs, the ranking is empty and `gaps:` explicitly notes the empty week. No findings are ever invented.
-- **Delivery and PR/ship handling:** Like other `job` path cards, the roll-up runs on a fresh short-lived branch (e.g. `adjust/rollup-<YYYY-Www>`) cut from the current base. The parent commits the written artifact `.ainative/adjust/<YYYY>-W<ww>-rollup.md` and opens a PR titled `Adjust roll-up: <YYYY-Www>` against the base branch for human review and merge. If no findings survived or the card is skipped, no PR is opened.
+- **Delivery:** Parent shipping for the roll-up artifact (and for Adjust outputs and upstream entries) is owned by the orchestrator; see [speckit-orchestrate/SKILL.md](../agents/speckit-orchestrate/SKILL.md#adjust-parent-only).
 
 ### Artifact shape and sections
 

@@ -18,6 +18,14 @@
 - Q: What exact shape must the `FRICTION:` line take in every worker report? → A: `FRICTION: <target-class> | <one-sentence observation> | <evidence-reference>`, with a clean run emitting exactly `FRICTION: none`; the target class is one of the four proposal target classes.
 - Q: Where should the per-card metric record live so a reviewer can fill it in and the roll-up can read it? → A: A fixed `## Metrics` block on the card itself, appended by the parent when the card reaches its terminal state.
 
+### Session 2026-12-04 (UAT round 1 amendments)
+
+UAT round 1 failed the first implementation. Three decisions were made and are binding here; the reasoning lives in [research.md](./research.md) D13 and D14.
+
+- Q: Where do learnings and proposals land when Adjust runs from a project directory? → A: By target class. `project-rules`/`project-config` stay in the project's `.ainative/learnings.md`; `ainative`/`harness` go to the upstream log `<AINATIVE>/.ainative/learnings.md` under project-qualified card ids (`<project-slug>/<card-id>`) with a leakage rule; Adjust writes only into its artifact's `## Upstream (AiNative)` section and the parent ships it by one of three documented routes (FR-045–FR-053).
+- Q: Who owns the Critic report contract, and what happens to the copies that drifted? → A: `docs/agents/critic/SKILL.md` is the owner; the loop document's Critic line and the orchestrator's `Critic returns` block are brought back to its exact shape, including `CRITIC_PASS`, the `class` column, `WARNINGS`, `NEW_CLASSES`, and `FRICTION` (FR-054).
+- Q: Does the orchestrator dispatch Adjust, and how? → A: Yes. The parent appends the card's `## Metrics` block at every terminal state (with `specs/<flow>/metrics.md` as the editor-host stand-in), then dispatches Adjust as a fresh worker on the Validation profile, exactly once per terminal stop, never gating the merge or changing the final status, shipping outputs and filing Change cards afterwards, and honouring `keep-local` (FR-055–FR-060).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Every finished card produces evidence-backed proposals (Priority: P1)
@@ -122,6 +130,28 @@ Adjust's baseline inputs are card data and compact reports. When a proposal need
 
 ---
 
+### User Story 7 - A finding lands where its target lives, and the loop actually dispatches Adjust (Priority: P1)
+
+Adjust is normally run from a *project* directory, not from AiNative, so a naive single-log design sends every finding to the project's `.ainative/learnings.md` — `ainative` and `harness` findings then never recur across projects and never reach the repo that owns the target. Findings are therefore routed by target class: project findings to the project log, upstream findings to `<AINATIVE>/.ainative/learnings.md`. At the same time the loop must *run* Adjust: today the orchestrator only asks workers for a `FRICTION` line and never dispatches the stage, so nothing above happens on a real card.
+
+**Why this priority**: Without routing, the two non-project target classes — exactly the ones the stage exists to improve — can never cross the two-card threshold and never reach AiNative. Without orchestrator wiring, Adjust is a document nobody calls. Both are blockers found in UAT round 1.
+
+**Independent Test**: Read the Adjust skill and `speckit-orchestrate/SKILL.md`. Confirm the skill routes `ainative`/`harness` entries to `<AINATIVE>/.ainative/learnings.md` (with project-qualified card ids and the leakage rule) while keeping every git/PR mechanic out of the skill, and that the orchestrator appends the `## Metrics` block at every terminal state and then dispatches Adjust, without Adjust ever gating the merge.
+
+**Acceptance Scenarios**:
+
+1. **Given** a finding whose target class is `project-rules` or `project-config`, **When** Adjust records it, **Then** it goes to the project's `.ainative/learnings.md` and the project's proposal set, exactly as before.
+2. **Given** a finding whose target class is `ainative` or `harness`, **When** Adjust records it, **Then** it goes to the upstream log `<AINATIVE>/.ainative/learnings.md` (resolved per `speckit-orchestrate/SKILL.md` § Skill path resolution, never a literal `AiNative/` path), written as a project-qualified card id `<project-slug>/<card-id>` so the two-distinct-card threshold counts across projects.
+3. **Given** an upstream entry, **When** it is written, **Then** it carries the observation and a neutral evidence pointer only — no project file path, code, secret, or client content.
+4. **Given** an upstream entry to record, **When** Adjust writes it, **Then** it writes into the `## Upstream (AiNative)` section of its own artifact, never into `<AINATIVE>`, and runs no git or PR command; the branch, commit, push, and PR are the parent's, per the orchestrator.
+5. **Given** `<AINATIVE>` is the project repo itself (umbrella layout), or a writable checkout with a pushable remote, or a read-only mount with no remote, **When** the parent ships Adjust's outputs, **Then** each of the three cases has one documented outcome and in the last case the entries stay in the artifact and a Change card is filed — still `ADJUST: ok`.
+6. **Given** a card that reaches a terminal state on an editor host with no board card, **When** the run closes, **Then** the parent appends the `## Metrics` block to the named stand-in record and then dispatches Adjust as a fresh worker under the Validation profile.
+7. **Given** a parked-then-resumed card, **When** it stops for the second time, **Then** exactly one Adjust runs for that terminal stop, and no sighting is logged twice.
+8. **Given** `keep-local`, **When** Adjust finishes, **Then** it still ran and still wrote its outputs locally, and the parent pushes nothing and opens no PR.
+9. **Given** Adjust fails, parks, or is skipped, **When** the operator reads the run, **Then** the merge is unchanged, the final status is unchanged, and no downstream card is held.
+
+---
+
 ### Edge Cases
 
 - **No compact reports at all.** A card abandoned before any worker ran still gets Adjust, but the only evidence is the card itself (path, timestamps, state history). Adjust must be able to say "no findings, evidence insufficient" and file nothing.
@@ -134,6 +164,8 @@ Adjust's baseline inputs are card data and compact reports. When a proposal need
 - **Transcript written late or not at all.** A hook may fire before the transcript is complete, and background subagents may not produce one. A partial bundle is usable evidence; a wrong cause is not.
 - **Adjust on a job card.** A job card is one worker and a shipped PR, with no spec, plan, or validation gate — see the assumption on path scope.
 - **Adjust fails on the first attempt.** Three attempts, then park, consistent with the rest of the loop; a parked Adjust does not reopen the merged PR and does not hold the card — the park is recorded as a follow-up item on the card and the card completes.
+- **`<AINATIVE>` is the project repo itself.** In the umbrella layout the upstream log and the project log live in one repository. One `adjust/<card>` branch and one PR carry both, and the upstream section is still kept separate in the artifact — routing is by target class, not by repository.
+- **An upstream PR is still open.** An earlier card's upstream entries exist only on an unmerged Adjust PR. Recurrence ignores them until that PR merges, so a pending proposal cannot promote itself, and the report says the count was taken from the merged log.
 
 ## Requirements *(mandatory)*
 
@@ -207,6 +239,31 @@ Adjust's baseline inputs are card data and compact reports. When a proposal need
 - **FR-043**: Any new validator or finding identifiers introduced for Adjust MUST follow the existing ID conventions and MUST appear only in the task/report line, not as source-refs.
 - **FR-044**: `AiNative/CHANGELOG.md` MUST record the new stage, the PIVSA rename, the `FRICTION` requirement, the metrics definition, the roll-up, the adapter bundle notes, and the learnings-vs-rules rule, under `[Unreleased]`.
 
+**Routing by target class (upstream log)**
+
+- **FR-045**: Adjust MUST route each learnings entry and proposal by its target class: `project-rules` and `project-config` findings go to the managed project's `.ainative/learnings.md` and project proposals; `ainative` and `harness` findings go to the upstream log at `<AINATIVE>/.ainative/learnings.md`. `<AINATIVE>` is the AiNative repo root as already defined in `speckit-orchestrate/SKILL.md` § Skill path resolution, resolved at run time; a literal `AiNative/…` path is valid only in the umbrella layout and MUST NOT be hard-coded.
+- **FR-046**: Upstream entries MUST qualify the card id with the project: `<project-slug>/<card-id>`, so the `≥ 2 distinct cards` threshold counts sightings across projects without id collisions, and the recurrence count stays computable from the file alone.
+- **FR-047**: Upstream entries MUST carry the observation and a neutral evidence pointer only. They MUST NOT carry project file paths, source code, secrets, credentials, client names, or client content (leakage rule).
+- **FR-048**: Adjust MUST write upstream entries into the `## Upstream (AiNative)` section of its own proposal artifact and MUST NOT write, create, or modify anything under `<AINATIVE>`. Adjust MUST NOT run git or PR mechanics: no branch, worktree, commit, push, or PR instruction **for Adjust's outputs or for shipping the upstream section** may appear in `docs/agents/adjust/**` or in `docs/systems/feature-loop.md`. Those mechanics are stated once, in the orchestrator skill, with a one-sentence link from the neutral documents. Pre-existing prose about the loop's ordinary ship step is untouched by this requirement.
+- **FR-049**: The parent-side shipping mechanics for upstream entries MUST be defined in `docs/agents/speckit-orchestrate/SKILL.md` and MUST cover three cases: (a) `<AINATIVE>`'s git toplevel is the project repo itself (umbrella layout) — one `adjust/<card>` branch and one PR carry both logs; (b) `<AINATIVE>` is a writable git checkout with a pushable remote — the parent creates a separate worktree plus a short-lived branch `adjust/<project-slug>-<card>` in `<AINATIVE>`, appends the upstream entries to its log, commits, pushes, and opens a PR against AiNative's base, never writing into that checkout's working tree; (c) otherwise (read-only mount such as `/opt/data/mnt/AiNative`, no remote, or not a git repo) — the entries stay in the project's artifact under `## Upstream (AiNative)` and a Change card is filed for the operator to carry them over, still reported as `ADJUST: ok`. The parent, never Adjust, creates the `adjust/<card>` branch.
+- **FR-050**: Upstream routing failure MUST NOT block: any of the FR-049(c) conditions, a permission error, or a push rejection leaves the card completed, the merge untouched, the entries in the artifact, a Change card filed, and the outcome reported as `ok`.
+- **FR-051**: Recurrence for upstream keys MUST be computed by reading `<AINATIVE>/.ainative/learnings.md` (read access is sufficient). Entries that exist only on an unmerged Adjust PR MUST be ignored for recurrence until that PR is merged, so a pending proposal cannot promote itself.
+- **FR-052**: The weekly roll-up MUST run per project against the project log and in AiNative against the upstream log; the AiNative roll-up ranks upstream targets and its inputs are the upstream entries plus the cards' `## Metrics` blocks.
+- **FR-053**: The Adjust skill's procedure MUST state that a job card is not a per-card Adjust trigger, with the single exception of a `STEP: rollup` card.
+
+**Critic contract owner (no drift)**
+
+- **FR-054**: The Critic compact-report contract MUST match `AiNative/docs/agents/critic/SKILL.md` exactly, which is its owner: `FLOW_ID`, `CRITIC`, `LOOP_BACK`, `CRITIC_PASS: <n>/3`, `FINDINGS` with a `class` column, `WARNINGS`, `NEW_CLASSES`, `SUMMARY`, `FRICTION`. Both places that restate it — `docs/systems/feature-loop.md` § Compact reports (the Critic line) and the `Critic returns` block in `docs/agents/speckit-orchestrate/SKILL.md` — MUST be brought to that shape and MUST point at the owner, inventing no additional field. The orchestrator block currently lacks `FRICTION`, and both places lack the pass counter, the class column, `WARNINGS`, and `NEW_CLASSES`; that drift MUST be closed.
+
+**Orchestrator wiring**
+
+- **FR-055**: `docs/agents/speckit-orchestrate/SKILL.md` MUST require the parent to append the card's `## Metrics` block at every terminal state — merged, blocked, parked, killed, abandoned — before Adjust is dispatched, with the schema taken from `feature-loop.md` § Per-card metrics by link. On an editor host with no board card, the stand-in record is `specs/<flow>/metrics.md` in the run's feature directory, named explicitly in the orchestrator, carrying the same `## Metrics` block unchanged.
+- **FR-056**: The orchestrator MUST then dispatch Adjust as a fresh worker session under the Validation profile, on the feature and change paths, after the merge or after the non-merging terminal state. The job path has no per-card Adjust; the only job-path Adjust is a `STEP: rollup` card, whose scheduling belongs to the operator or a harness adapter.
+- **FR-057**: Adjust MUST NOT gate or delay the merge and MUST NOT change the run's final status: a failed, parked, skipped, or unavailable Adjust leaves the merge result and the card status exactly as they were, and holds no dependent card.
+- **FR-058**: The parent MUST run exactly one Adjust per terminal stop. A parked-then-resumed run that stops again gets one Adjust for the later stop only; the same sightings MUST NOT be logged twice.
+- **FR-059**: After `ADJUST: ok` the parent MUST ship Adjust's outputs per FR-049 and file exactly one Change card per proposal in the report, carrying the target, the evidence, and the intended edit. `ADJUST: no-findings` MUST open no PR and file no card. `keep-local` MUST keep both the outputs and the proposals on the local `adjust/<card>` branch, skipped from push and PR, and the report MUST say so.
+- **FR-060**: The orchestrator MUST link — never restate — the recurrence threshold, the `FRICTION` grammar, and the `## Metrics` schema, which stay owned by the Adjust skill folder and the loop document. Adding the dispatch must not create a second copy of any of the three.
+
 ### Key Entities
 
 - **Adjust run**: one card's post-merge (or post-abandonment) Adjust step. Attributes: card id, path, terminal state (merged / blocked / abandoned), evidence classes available, number of findings, number of proposals, outcome.
@@ -218,6 +275,7 @@ Adjust's baseline inputs are card data and compact reports. When a proposal need
 - **Weekly roll-up**: the cross-card aggregation artifact. Attributes: week, input set, target ranking with counts, recurring unaccepted proposals, evidence gaps.
 - **Session bundle**: the optional drill-down input a harness supplies. Attributes: worker prompt, worker transcript reference, subagent transcript references, usage/cost, completeness flag.
 - **FRICTION line**: the one-line friction report every worker emits. Attributes: target class, observation, evidence reference, or `none`.
+- **Upstream learnings entry**: a learnings entry whose target class is `ainative` or `harness`, written to `<AINATIVE>/.ainative/learnings.md` and carried in the artifact's `## Upstream (AiNative)` section. Attributes: project-qualified card id (`<project-slug>/<card-id>`), neutral evidence pointer, leak-free observation, finding key, date, and the route case applied when the parent ships it.
 
 ## Success Criteria *(mandatory)*
 
@@ -233,6 +291,8 @@ Adjust's baseline inputs are card data and compact reports. When a proposal need
 - **SC-008**: After four weekly roll-ups, the operator can name the top friction target from the roll-up numbers alone, and can state whether an accepted change moved the before/after metrics.
 - **SC-009**: A card that ends blocked or abandoned produces an Adjust record in 100% of observed cases — no terminal state is silently skipped.
 - **SC-010**: Zero documents in the tree still describe the loop as four phases (PIVS) after the change; every remaining reference reads PIVSA or names Adjust explicitly.
+- **SC-011**: Zero `ainative` or `harness` findings in a two-round UAT sample land only in a project log, and 100% of upstream entries carry a project-qualified card id and no project path, code, or secret. An `rg` over the shipped Adjust skill and `feature-loop.md` finds zero branch, commit, push, or PR instructions, and the three FR-049 route cases are each named exactly once, in the orchestrator.
+- **SC-012**: Across a ten-card observation window, 100% of terminal states — including the editor-host stand-in record — carry a `## Metrics` block before Adjust is dispatched, exactly one Adjust is recorded per terminal stop, and zero merges or card statuses are observed waiting on, or altered by, Adjust.
 
 ## Assumptions
 
@@ -252,7 +312,7 @@ The task listed three open decisions. Each was decided here rather than left ope
 
 ### Further assumptions
 
-- **Document-level change.** This feature is methodology plus adapter documentation. No parser, hook, or dispatcher is built, and no worker loop is wired into the live Hermes install — consistent with the loop's current "target methodology" status. The only artifacts are documents and the spec-kit spec/plan/tasks themselves.
+- **Document-level change, with documentation wiring.** This feature is methodology plus adapter documentation: no parser, hook, or executor is built, and no worker loop is wired into the live Hermes install — consistent with the loop's current "target methodology" status. The orchestrator is the one exception in kind, not in scope: `docs/agents/speckit-orchestrate/SKILL.md` **is** updated by this feature to append the `## Metrics` block at terminal states and to dispatch Adjust, so a parent that follows the document now runs the stage (documentation wiring only). The live Hermes install stays unwired — its runtime does not read the new dispatch step until the control plane is updated. The only artifacts are documents and the spec-kit spec/plan/tasks themselves.
 - **The loop document stays the single graph.** Adjust is added to `docs/systems/feature-loop.md` rather than given its own graph document, so there is still one place that says what the loop is.
 - **`FRICTION` is additive and non-blocking.** Adding the field to every report contract does not change any existing report parsing; the parent reads the line when present and tolerates its absence on older artifacts. The line does not affect any verdict, gate, or merge decision.
 - **Metrics are defined, not instrumented.** The metric set is a definition that Adjust reads and a reviewer can fill in; no collection code is in scope, and any field the runtime cannot supply today is marked as such rather than faked.
