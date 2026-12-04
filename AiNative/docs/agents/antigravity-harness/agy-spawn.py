@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,6 +29,16 @@ SCHEMA_VERSION = 1
 SKILL_DIR = Path(__file__).resolve().parent
 WORKER_CONTRACT = SKILL_DIR / "worker-contract.md"
 HEARTBEAT_S = 2.0
+# Commands every edit job may run without a per-job grant, so routine inspection and
+# test runs do not burn an attempt on an auto-denial. Rules match direct invocations
+# only (rule.md). python3 is included (bare name and its PATH location) because
+# workers must run the suite and already write code the suite executes; the worktree is
+# the boundary. git stays OUT: an allow-rule on it grants push/commit, so grant it per
+# job via --allow-command.
+_PY_FULL = shutil.which("python3")
+DEFAULT_ALLOW_COMMANDS = ["ls", "head", "tail", "wc", "which", "python3"] + (
+    [_PY_FULL] if _PY_FULL else []
+)
 ERROR_MAX = 240
 SUMMARY_MAX = 100_000
 STDERR_TAIL_MAX = 2000
@@ -61,8 +72,9 @@ def get_permission_warning(ns: argparse.Namespace) -> str | None:
     if has_bypass or has_commands:
         return None
     return (
-        "warning: without allow-rules or bypass, shell commands will be auto-denied in headless mode. "
-        "Use --allow-command <target> to grant access."
+        "warning: no --allow-command or --allow-bypass given; shell is limited to the default "
+        f"commands ({', '.join(DEFAULT_ALLOW_COMMANDS)}). "
+        "Use --allow-command <target> to grant anything else."
     )
 
 
@@ -322,7 +334,7 @@ def build_agy_argv(ns: argparse.Namespace) -> list[str]:
         cmd.extend(["--mode", "accept-edits"])
         if getattr(ns, "allow_bypass", False):
             cmd.append("--dangerously-skip-permissions")
-        allow_commands = getattr(ns, "allow_commands", []) or []
+        allow_commands = list(DEFAULT_ALLOW_COMMANDS) + list(getattr(ns, "allow_commands", []) or [])
         if allow_commands:
             deduped: list[str] = []
             seen: set[str] = set()
@@ -682,7 +694,10 @@ def self_test() -> int:
     assert "--disable-slash-commands" in argv1
     assert "--mode" in argv1 and argv1[argv1.index("--mode") + 1] == "accept-edits"
     assert "--dangerously-skip-permissions" not in argv1
-    assert "--settings" not in argv1
+    assert "--settings" in argv1
+    assert json.loads(argv1[argv1.index("--settings") + 1])["permissions"]["allow"] == [
+        f"command({c})" for c in DEFAULT_ALLOW_COMMANDS
+    ]
     assert "--output-format" not in argv1
     assert "--input-format" not in argv1
     assert "--prompt-interactive" not in argv1 and "-i" not in argv1
@@ -697,9 +712,12 @@ def self_test() -> int:
     argv_def = build_agy_argv(ns_def)
     assert "--mode" in argv_def and argv_def[argv_def.index("--mode") + 1] == "accept-edits"
     assert "--dangerously-skip-permissions" not in argv_def
-    assert "--settings" not in argv_def
+    # Default settings carry only the read-only defaults, never a bypass
+    assert json.loads(argv_def[argv_def.index("--settings") + 1])["permissions"]["allow"] == [
+        f"command({c})" for c in DEFAULT_ALLOW_COMMANDS
+    ]
 
-    # 2. Default edit job sets a non-null permissionWarning
+    # 2. Default edit job sets a non-null permissionWarning (no explicit grant)
     assert ns_def.permission_warning is not None
     st_def = empty_state({"jobName": "def", "runId": "r", "runDir": "/tmp"})
     st_def["permissionWarning"] = ns_def.permission_warning
@@ -714,7 +732,7 @@ def self_test() -> int:
     assert "--settings" in argv_cmd1
     raw_s1 = argv_cmd1[argv_cmd1.index("--settings") + 1]
     parsed_s1 = json.loads(raw_s1)
-    assert parsed_s1.get("permissions", {}).get("allow") == ["command(node)"]
+    assert parsed_s1.get("permissions", {}).get("allow") == [f"command({c})" for c in DEFAULT_ALLOW_COMMANDS] + ["command(node)"]
     assert ns_cmd1.permission_warning is None
     rep_cmd1 = build_report(empty_state({"jobName": "c1", "runId": "r", "runDir": "/tmp"}), {"permissionWarning": ns_cmd1.permission_warning})
     assert rep_cmd1["permissionWarning"] is None
@@ -733,14 +751,14 @@ def self_test() -> int:
     assert "--settings" in argv_cmd2
     raw_s2 = argv_cmd2[argv_cmd2.index("--settings") + 1]
     parsed_s2 = json.loads(raw_s2)
-    assert parsed_s2.get("permissions", {}).get("allow") == ["command(node)", "command(git)"]
+    assert parsed_s2.get("permissions", {}).get("allow") == [f"command({c})" for c in DEFAULT_ALLOW_COMMANDS] + ["command(node)", "command(git)"]
 
     # 5. --allow-bypass puts --dangerously-skip-permissions in the argv
     ns_byp = parse_args(["--model", "gemini-2.5", "--name", "job_byp", "--allow-bypass", "--", "hello"])
     argv_byp = build_agy_argv(ns_byp)
     assert "--mode" in argv_byp and argv_byp[argv_byp.index("--mode") + 1] == "accept-edits"
     assert "--dangerously-skip-permissions" in argv_byp
-    assert "--settings" not in argv_byp
+    assert "--settings" in argv_byp  # read-only defaults still ride along; bypass skips them
     assert ns_byp.permission_warning is None
 
     # 6. Both --allow-command and --allow-bypass: emit both and warn

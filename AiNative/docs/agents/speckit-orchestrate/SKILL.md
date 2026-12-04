@@ -547,6 +547,11 @@ flowchart TD
      still open → park (do not treat as validation PASS; do not re-run
      critic/tester/pr-review).
    Worker MUST NOT write `tasks.md` or launch tester/ship.
+   - **Pass cap.** At most **3 critic passes per run** (one invocation or one UAT round; the parent tells the critic `n`, and the critic reports `CRITIC_PASS: n/3`).
+     After pass 3, a FAIL parks the run for a human decision. Never launch a fourth critic pass.
+   - **Classes.** Each critic finding carries a `CLASS`. Count reopens per class under the
+     **Stuck policy** (per-class rule), not per finding ID.
+   - `WARNINGS` from the critic (variants written to `follow-ups.md`) do not block. Route as PASS.
 10. **Tester** — after `CRITIC: PASS`, launch a fresh host Task with the resolved
     Validation-profile model in a fresh session. Follow
     `<AINATIVE>/docs/agents/tester/SKILL.md`. Tester executes test flows and
@@ -974,6 +979,28 @@ SUMMARY: <one paragraph>
 - Re-review: parent passes previous `REPORT` via `--extra @<previous-review>.md`.
 - Worker MUST NOT ship, merge, write `tasks.md`, or dispatch converge/implement.
 
+## Scope budget
+
+Record the requested task count when the run starts: the number of tasks the human named (for a
+feature run, the tasks in the first `tasks.md` the human asked to implement). Call it `N`.
+
+Count the tasks converge appends (`CONVERGE_OUTCOME: tasks_appended`) over the whole run. When the
+total added work exceeds `max(5, N)`, **park** and report why (the added count, the classes driving
+it, and what was requested). This holds even when the human said "don't ask until UAT". That phrase
+waives confirmations; it does not waive scope escalation.
+
+## Fast lane for small fixes
+
+A fix is small when it changes about 30 lines or fewer, or touches only tests and fixtures with no
+application code. A small fix inside the implement ↔ converge loop:
+
+- takes one worker call (the same worker backend, one fix);
+- gets one suite run (the Plan's default test command);
+- skips the multi-invocation and mutation checks until **once** before critic, not after each fix.
+
+A small fix still goes through critic and tester. The fast lane changes how many checks run per fix,
+not which gates apply, and it does not reset the critic pass cap or the stuck counters.
+
 ## Stuck policy
 
 Track failures per step and iteration. A worker crash, empty or unparseable
@@ -984,6 +1011,18 @@ carrying the failure text and an instruction to fix it and finish. After the
 third attempt, halt and ask the user. A repeated fingerprint is the same stuck
 point even if the iteration number changed. An unchanged fingerprint across
 original + two resumes parks.
+
+**Per-class reopen rule (critic and tester findings).** The stuck key for a validator finding is
+its **bug class** (`CLASS`), not its finding ID. A new finding ID in an already-counted class does
+not reset the count. Count a class as *opened* on its first failure. Each later failure after a fix
+is a *reopen*. On the **2nd reopen** of a class, park and ask the human with three options:
+(1) redesign: remove or restrict the mechanism that produces the class (for example, a tool that
+accepts free-form input); (2) accept the residual risk, recorded in the feature notes; (3) one more
+round, only if the human picks it. A finding without a `CLASS` uses its `file:line` as its class.
+
+**Permission denials.** A worker auto-denied a command it needs is not a stuck attempt. The parent
+relaunches once with that command granted by the worker harness's per-job allow-rule (see the
+harness's rules). If the relaunch is also denied, treat it as a normal stuck attempt.
 
 Ready and route worker crash or empty/unparseable report may use that
 3-attempt retry. Do **not** retry a stable `READY: blocked` (required check
@@ -1010,6 +1049,9 @@ Do not retry these cases:
   or auth failure, job hung, or unusable report)
 - `LOOP_BACK: plan` (or mixed implement+plan) from critic or tester — park
 - `CONVERGE_OUTCOME: converged` while a validator FAIL is still open — park immediately (do not continue critic/tester/pr-review)
+- the 2nd reopen of a bug class (per-class reopen rule)
+- a fourth critic pass would be needed (pass cap: 3 per run)
+- added fix tasks exceed `max(5, N)` (scope budget), even under "don't ask until UAT"
 
 For these cases, stop immediately and tell the user the prerequisite,
 decision, or model problem required.
