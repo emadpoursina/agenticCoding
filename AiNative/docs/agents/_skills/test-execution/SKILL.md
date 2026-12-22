@@ -68,7 +68,7 @@ Write proof to disk — files produced by the executed commands, not chat prose.
 - On FAIL, still write rows for every flow that was executed (actual exit codes and paths).
 - Each run **replaces** the prior `evidence.md` and reconciles artifacts — full regeneration, including after an Implement loop-back (execution may prefer failed flows first; the written bundle represents the full run).
 - `Commit SHA`: full 40-char worktree `HEAD` immediately before the compact report.
-- API captures MUST redact credentials and `Authorization` tokens; UI traces and screenshots can contain secrets — keep evidence local/CI-only and never commit it (recommended ignores: `specs/*/evidence/` and `specs/*/evidence.md`).
+- API captures MUST redact credentials and `Authorization` tokens; UI traces and videos can contain secrets — keep them local/CI-only and never commit evidence (recommended ignores: `specs/*/evidence/` and `specs/*/evidence.md`). Screenshots in PR `## Evidence` follow [validation-layer.md § Evidence hygiene](../../../systems/validation-layer.md#evidence-hygiene).
 - Compact report keeps PASS/FAIL and adds `EVIDENCE: specs/<flow>/evidence.md`.
 - Optional (not required for every flow): fail-before / pass-after — run a new flow at merge-base (expect fail), then at HEAD (expect pass); see [validation-layer.md](../../../systems/validation-layer.md).
 

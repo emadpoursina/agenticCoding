@@ -590,7 +590,8 @@ flowchart TD
       `pr-reviewer` re-review with `--extra @<previous-review>.md`.
     - `VERDICT: BLOCKED` (Phase 1.5 architecture block) → park (not a REQUEST CHANGES retry).
     Worker MUST NOT ship, merge, write `tasks.md`, or dispatch converge/implement.
-13. **UAT** — after PR review APPROVE (or zero Criticals), park for operator UAT.
+13. **UAT** — after PR review APPROVE (or zero Criticals), park for operator UAT
+    (reply channel, park message, and grammar: **UAT park and reply** below).
     - UAT pass: the parent runs the merge step (see **Merge**); the run completes only when the PR is merged.
     - UAT fail: record the findings and loop back on the same `WORKTREE`, `BRANCH`, and PR:
       feed the findings to converge as `$ARGUMENTS` with the next `ROUND` → `implement ↔ converge`
@@ -618,7 +619,7 @@ flowchart TD
    - `VERDICT: APPROVE` or `REQUEST CHANGES` with `CRITICAL_COUNT: 0` → UAT park.
    - `REQUEST CHANGES` with `CRITICAL_COUNT ≥ 1` → retry change worker with FINDINGS (no `tasks.md`, no converge) → tester → same-PR ship → re-review.
    - `BLOCKED` → park.
-7. **UAT** — operator exercises the PR: UAT pass triggers the parent merge step (see **Merge**); UAT failure records the findings and loops back on the same `WORKTREE`, `BRANCH`, and PR — a new change worker gets the findings and the next `ROUND` (no `tasks.md`, no converge) → tester → same-PR ship → re-review → UAT again (see **Ship / UAT**). The run completes only after the PR is merged.
+7. **UAT** — operator exercises the PR through the reply channel in **UAT park and reply** (below): UAT pass triggers the parent merge step (see **Merge**); UAT failure records the findings and loops back on the same `WORKTREE`, `BRANCH`, and PR — a new change worker gets the findings and the next `ROUND` (no `tasks.md`, no converge) → tester → same-PR ship → re-review → UAT again (see **Ship / UAT**). The run completes only after the PR is merged.
 
 ### Job path
 
@@ -659,8 +660,8 @@ flowchart TD
      them yourself.
    - Learn returns its own report ([learn § Report](../learn/SKILL.md#report)),
      not the generic job report. Ship commit:
-     `docs(learn): record <spike|demo> finding for <card title>`. The PR
-     `## Walkthrough` is: read the finding; the decision is already in it.
+     `docs(learn): record <spike|demo> finding for <card title>`.
+     The PR `## Walkthrough` is: read the finding; the decision is already in it.
 
    **Learn limits** per worker backend, for `STEP: build` only. Seconds to
    `DEADLINE` = `DEADLINE` − now, recomputed at launch.
@@ -674,7 +675,9 @@ flowchart TD
 4. **Ship** — after named skill `STATUS: ok`, run the shared **Ship / UAT** procedure
    below automatically (no confirmation prompt), unless the operator passed
    `keep-local` (alias `no-ship`). For jobs, after named skill `STATUS: ok` → ship
-   (or declined); MUST NOT run pr-reviewer; UAT is not a job-path stage. The job
+   (or declined); MUST NOT run pr-reviewer; UAT is not a job-path stage.
+   Job PRs (including learn) keep today's walkthrough — the original wording in
+   **Ship action (First ship vs same-PR ship)** below: no UAT block and no reply grammar. The job
    path skips **pr-review and UAT only, not merge**: after `SHIP: ok` it parks at
    the open PR.
 5. **Complete** — report the skill used, the artifacts, and the PR URL when
@@ -721,16 +724,20 @@ ship, emit `SHIP: declined`, skip automatic pr-review and UAT, and finish.
    - Create a PR with `gh pr create`. Do not invent a second PR.
    - The PR body must follow the host PR template when present (Cursor-only:
      `~/.cursor/skills/pr-generate/template.md`, not an AiNative agent) and always
-     include a mandatory `## Walkthrough` section with step-by-step human
-     instructions. Source the walkthrough from plan test flows, `quickstart.md`,
-     and the implement summary. Once a PR exists, the walkthrough is required, not
-     optional — it is what the operator reviews.
+     include a mandatory `## Walkthrough` section. On the feature and change
+     paths that section is the fixed shape defined in **UAT block (feature and
+     change paths only)** below — placement, template, the seven content rules,
+     and the same-PR refresh rule. Job PRs (including learn) keep the original
+     walkthrough wording: step-by-step human instructions sourced from plan test
+     flows, `quickstart.md`, and the implement summary. Once a PR exists, the
+     walkthrough is required, not optional — it is what the operator reviews.
    - The PR body must also include a mandatory `## Evidence` section alongside
-     `## Walkthrough`, sourced from the tester manifest `specs/<flow>/evidence.md`
-     (where `<flow>` is the Spec Kit feature directory basename from `.specify/feature.json`): publish that
-     acceptance-criterion table (restamped to the pushed commit SHA without making a SHA-only follow-up commit), inline small PNG/JPEG screenshots that exist
-     locally, and reference bulky captures (traces, videos) by the documented CI
-     workflow artifact name (or the URL when CI has already produced it). Do not
+     `## Walkthrough` in the shape defined in **Evidence shape** below: sourced
+     from the tester manifest `specs/<flow>/evidence.md`
+     (where `<flow>` is the Spec Kit feature directory basename from `.specify/feature.json`), with that acceptance-criterion table restamped to the
+     pushed commit SHA without making a SHA-only follow-up commit, and bulky
+     captures (traces, videos) referenced by the documented CI workflow artifact
+     name (or the URL when CI has already produced it). Do not
      wait for CI to finish before opening the PR. With no usable manifest
      (missing, empty, or invalid), still include `## Walkthrough` and report
      `EVIDENCE: none`. Evidence never replaces the walkthrough.
@@ -741,7 +748,7 @@ ship, emit `SHIP: declined`, skip automatic pr-review and UAT, and finish.
    - Commit pending work on `BRANCH` in `WORKTREE` using Conventional Commits (same secret and pre-push guards).
    - Push `BRANCH` via `git -C <WORKTREE> push origin <BRANCH>` (normal push; do not force-push unless existing ship policy already requires it).
    - Restamp the local tester manifest (`specs/<flow>/evidence.md`) with the pushed commit SHA (`git rev-parse HEAD`), re-running any HEAD-sensitive validation commands (such as section 1 touch list) on the pushed SHA so captures match that head, leaving the restamp uncommitted per validation-layer evidence hygiene.
-   - Refresh the existing PR body: keep the same PR URL; update `## Walkthrough` and publish that table in PR `## Evidence` without making a SHA-only follow-up commit.
+   - Refresh the existing PR body: keep the same PR URL and publish `## Evidence` per **Evidence shape**. Update `## Walkthrough` per the **Same-PR refresh** rule in **UAT block (feature and change paths only)** on the feature and change paths only; job PRs refresh their original walkthrough wording instead (see **Ship action (First ship vs same-PR ship)** above), never the UAT block. All of it without making a SHA-only follow-up commit.
    - Do **not** call `gh pr create` (MUST NOT open a second PR; do not invent a second PR).
    - Emit `SHIP: ok` with the **same** `PR:` URL.
    - Re-review after reuse: launch `pr-reviewer` against that PR URL with `--extra @<previous-review>.md` pointing at the previous review report artifact (`REPORT` from the prior compact header).
@@ -760,6 +767,94 @@ SUMMARY: <what shipped, why it was kept local, or what blocked>
 the manifest (allowed even when the tester verdict was FAIL); `EVIDENCE: none`
 means no usable manifest (missing, empty, or invalid). It is added — the
 existing `SHIP`, `PR`, `WALKTHROUGH`, and `SUMMARY` fields stay.
+
+### UAT block (feature and change paths only)
+
+Scope: feature and change PRs only. Job PRs (including learn) keep today's walkthrough (the original wording in **Ship action (First ship vs same-PR ship)** above) and get no UAT block and no reply grammar.
+
+**Placement.** `## Walkthrough` is the first section of the PR body and `## Evidence` is the last; host-template sections follow in between. When the host template has `## Test plan → Manual`, fill it with `See ## Walkthrough.` and do not repeat the steps. Both `## Walkthrough` and `## Evidence` are mandatory headings with unchanged names; Evidence never replaces the walkthrough.
+
+Template (the only copy — link here, never restate it):
+
+```markdown
+## Walkthrough
+
+### UAT — round <ROUND>
+
+**What changed for you:** <one plain sentence>
+
+**Must check (<k>):**
+1. **<plain-word outcome>** — [<file § section>](https://github.com/<org>/<repo>/blob/<head-sha>/<path>?plain=1#L<n>)
+   - You should see: <expected observation>
+   - Fail if: <concrete failing observation>
+
+**Also needs your judgment (<m>):**
+k+1. **<plain-word outcome>** — [<file § section>](https://github.com/<org>/<repo>/blob/<head-sha>/<path>?plain=1#L<n>)
+   - You should see: <expected observation>
+   - Fail if: <concrete failing observation>
+k+2. …
+
+**Optional dig:** <links to items already proven by an Evidence row; may be empty>
+
+**How to answer:** reply to the UAT park message, never on this PR:
+- `UAT PASS`
+- `UAT FAIL <check#>[,<check#>] — <note>`
+
+<!-- include the next line only when EVIDENCE: included -->
+Machine checks are already proven in [Evidence](#evidence) — no need to re-run them.
+<!-- when EVIDENCE: none, write this line instead -->
+No evidence manifest is attached to this PR.
+```
+
+Include `**Also needs your judgment (<m>):**` only when more than three human-judgment items exist (`m > 0`); never omit those items and never call them “Optional”. Extras are numbered continuing from the must-checks (`k+1` … `k+m`), and `<check#>` in `UAT FAIL <check#>[,<check#>] — <note>` covers both lists. Omit `**Changed since round <n-1>:**` and the `Earlier rounds` history when `ROUND` is 1; when `ROUND > 1` add them per **Same-PR refresh** below. The template's last line is conditional: write `Machine checks are already proven in [Evidence](#evidence) — no need to re-run them.` only when `EVIDENCE: included`; when `EVIDENCE: none` write one plain line instead — `No evidence manifest is attached to this PR.`
+
+Seven content rules:
+
+1. **A must-check is a human judgment** — behavior, wording, scope, or risk acceptance. Mechanical facts (grep results, exit codes, link validity) are Evidence rows and are never re-asked.
+2. **Sources only** — spec.md user-story acceptance scenarios (`Then` becomes “You should see”; its negation becomes “Fail if”), plan test flows, `quickstart.md`, implement summary (on change PRs the implement summary means the change report and the task description), or tester manifest. Never invent checks, expectations, or time estimates.
+3. **Cap and extras** — aim for at most 3 must-checks (`k ≤ 3`). Every other human-judgment item appears under `**Also needs your judgment (<m>):**` whenever more than three human-judgment items exist (`m > 0`), numbered continuing from the must-checks (`k+1` … `k+m`) so `<check#>` can name any item in either list; never omit them and never call them “Optional”. When more than 3 items exist, say so in the ship `SUMMARY` as a splitting signal; do not re-split at ship time. `**Optional dig:**` holds only items already proven by an Evidence row and may be empty.
+4. **Links** — deep links use `/blob/<head-sha>/<path>?plain=1#L<n>` and point at the current head SHA; regenerate every link on each ship, the same way the manifest SHA is restamped.
+5. **Plain language** — no internal IDs (`FR-*`, `SC-*`, `TF-*`, `US*`, `U*`), no shell commands, no “open file X and check A, B, C” reading lists.
+6. **UI/app changes** — include the preview URL, seeded test account, and expected screen in plain words; inline small screenshots only where validation-layer allows it.
+7. **No task-list checkboxes** — no task-list checkboxes in the PR body; body refreshes would wipe them, and the human's state is their reply.
+
+**Same-PR refresh.** Rewrite the block for the new head: the heading carries the **current** `ROUND` — it increments only on a UAT fail, so a refresh after pr-review stays in the same round — and every `/blob/<head-sha>/…` link is regenerated on every refresh; never open a second PR. When `ROUND > 1`, insert `**Changed since round <n-1>:** <1–2 lines>` as the first line inside `### UAT — round <ROUND>`, directly under the heading and before `What changed for you`, and put earlier rounds' findings, each with its resolution, in one collapsed `<details><summary>Earlier rounds</summary>…</details>` at the end of `## Walkthrough`; when `ROUND` is 1, include neither.
+
+### Evidence shape
+
+`## Evidence` is mandatory, keeps its exact heading name, and stays the last section of the PR body. Shape:
+
+```markdown
+## Evidence
+
+**<N> flows at `<short-sha>` · tester <PASS|FAIL> · failed rows: <none | criterion names>**
+<any inline screenshots allowed by `validation-layer.md`, directly under the summary line>
+
+<details><summary>Full evidence table (<N> rows)</summary>
+
+| Acceptance criterion | Flow name | Command | Exit code | Artifact path(s) | Commit SHA |
+|---|---|---|---|---|---|
+| … |
+
+</details>
+
+Bulky captures: CI artifact `<name>` (or URL).
+```
+
+Rules:
+
+- The summary line uses only what the manifest and the tester verdict already contain: row count (`<N> flows`), the short SHA, the tester verdict (`PASS` or `FAIL`), and the rows with a non-zero exit code listed by criterion text (`failed rows: none` when there are none). It claims no per-row PASS/FAIL beyond that.
+- The manifest table content and columns are unchanged and sit inside `<details><summary>Full evidence table (<N> rows)</summary>`. Resolved decision: the table stays inside `<details>`; pr-reviewer's evidence audit cites the manifest row or the PR `## Evidence` table row (`AiNative/docs/agents/pr-reviewer/prompts.md:173`, `AiNative/docs/agents/pr-reviewer/SKILL.md:99`).
+- Inline small screenshots only where validation-layer allows it, directly under the summary line and above the collapsed table.
+- With a missing, empty, or invalid manifest, behavior is unchanged: still include `## Walkthrough` and `## Evidence`, report `EVIDENCE: none`, and fabricate no summary. Under `## Evidence` write one plain line saying that no evidence manifest is attached — no summary line and no table.
+- Keep the existing Ship compact-report fields (`SHIP`, `PR`, `WALKTHROUGH`, `EVIDENCE: included|none`, `SUMMARY`) unchanged. `## Walkthrough` and `## Evidence` both stay mandatory with unchanged heading names; Evidence never replaces the walkthrough.
+
+### UAT park and reply
+
+- The only accepted UAT answer channel is the operator's reply to the parent's UAT park message. PR comments are not read as UAT answers.
+- The park message repeats PR URL, `ROUND`, “What changed for you”, the must-check titles and the titles of any **Also needs your judgment** extras (so the operator can name any check in `UAT FAIL <check#>`), and the reply grammar: `UAT PASS` / `UAT FAIL <check#>[,<check#>] — <note>`.
+- `UAT PASS` runs the existing **Merge** procedure unchanged (see **Merge** below); `UAT FAIL …` runs the existing loop-back with findings and `ROUND + 1` unchanged. Any other reply gets one request from the parent for a pass/fail answer; the parent never guesses.
+- Feature-path step 13 and change-path step 7 point here for the reply channel and grammar; they do not duplicate the template.
 
 After `SHIP: ok`, for feature and change paths, the parent launches `pr-reviewer`
 automatically as a loop state. After PR review completes with APPROVE

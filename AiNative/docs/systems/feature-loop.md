@@ -236,9 +236,9 @@ Graph string: `ready → route → specify → clarify → plan → tasks → [a
 | `converge` | Spec Kit | yes | `tasks_appended` (new work) → implement again. Unchanged fingerprint → stuck. Only `converged` exits the loop. |
 | `critic` | AiNative | yes | Adversarial review of spec/plan/implementation. Required. After converge; not a “finish” report. |
 | `tester` | AiNative | yes | Prove the flows. Project `validation_commands` run **here**, not as a parallel parent phase. Required. |
-| `ship` | parent / GitHub | **no** | Parent commits everything, pushes the branch, and opens a PR with a step-by-step human walkthrough in the PR body. Automatic once validation passes (feature: critic PASS then tester PASS; change: tester PASS; job: `STATUS: ok`); `keep-local` opts out; workers never ship, on any path. |
+| `ship` | parent / GitHub | **no** | Parent commits everything, pushes the branch, and opens a PR; feature/change PRs use the [fixed-shape UAT block in speckit-orchestrate Ship / UAT](../agents/speckit-orchestrate/SKILL.md#uat-block-feature-and-change-paths-only); job PRs keep today's walkthrough. Automatic once validation passes (feature: critic PASS then tester PASS; change: tester PASS; job: `STATUS: ok`); `keep-local` opts out; workers never ship, on any path. |
 | `pr-review` | AiNative | yes | Staged PR review (`pr-reviewer`). Required loop state after `ship` on feature and change paths (host Task, Validation profile, fresh session). Evaluates architecture, risk, and evidence. APPROVE or REQUEST CHANGES with zero Criticals routes to UAT park; REQUEST CHANGES with Criticals routes back to converge (feature) or change worker (change). Job path skips pr-review. |
-| `uat` | parent ↔ human | **no** | Operator exercises the shipped PR using the walkthrough. Pass/fail confirmation; exact trigger/presentation policy is being refined. |
+| `uat` | parent ↔ human | **no** | Operator exercises the shipped PR and answers through the parent's UAT park message with the grammar and rules linked as [speckit-orchestrate Ship / UAT](../agents/speckit-orchestrate/SKILL.md#uat-block-feature-and-change-paths-only). A pass runs the existing Merge procedure; a fail loops back on the same PR. |
 
 **End-of-path rule (all paths):** workers never commit, push, or open PRs.
 The parent does that in `ship` automatically once validation passes; on feature
