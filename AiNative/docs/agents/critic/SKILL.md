@@ -1,6 +1,6 @@
 ---
 name: critic
-description: Adversarial review of plan and implementation during PIVS Validation using passes A–D. Use when a plan needs an adversarial read before Implementation, when implementation is complete before tests, or when tester failures suggest a design or spec problem.
+description: Adversarial review of plan and implementation during PIVSA Validation using passes A–D. Use when a plan needs an adversarial read before Implementation, when implementation is complete before tests, or when tester failures suggest a design or spec problem.
 disable-model-invocation: true
 ---
 
@@ -147,7 +147,7 @@ prompts is a FAIL under rule 3 and counts as a reopen of that class.
 **Pass cap.** At most **3 critic passes per run** (`CRITIC_PASS: n/3`), where a run is one orchestrator invocation or one UAT round; the parent passes `n`. After pass 3, emit the
 verdict and stop: a FAIL parks the run for a human decision. Do not ask for a fourth pass.
 
-## Compact report (PIVS, feature path)
+## Compact report (PIVSA, feature path)
 
 The parent parses these fields from the critic report. Keep severity-grouped findings and overall PASS/FAIL. The worker MUST NOT write `tasks.md` or launch tester/ship.
 
@@ -160,9 +160,11 @@ FINDINGS: <none, or one line each: ID | severity | class | file:line | summary>
 WARNINGS: <none, or one line each: class | variant | follow-ups.md entry>
 NEW_CLASSES: <none, or the class slugs added to the ledger this pass>
 SUMMARY: <one paragraph>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 - `PASS` ⇒ `LOOP_BACK: none`.
 - `FAIL` ⇒ `LOOP_BACK: implement` or `plan`. If findings mix both targets, emit `plan` (parent parks).
 - Finding `ID` values are validator finding IDs (`C1`, `C2`, …). Every `FINDINGS` line has a `class`.
+- Every report ends with a `FRICTION:` line; grammar in `docs/systems/feature-loop.md` § Compact reports — emit exactly `FRICTION: none` when nothing slowed the step down.
 - Critic implementation review is required after Implementation and before tester runs; FAIL on spec/plan mismatch remains. Worker MUST NOT write `tasks.md` or launch tester/ship.
