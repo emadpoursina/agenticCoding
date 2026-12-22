@@ -4,7 +4,7 @@ Runnable checks for the **documentation deliverable** (no application code, no n
 
 ## Prerequisites
 
-- Feature directory `specs/004-uat-walkthrough-shape` (from `.specify/feature.json`), branch `claude/uat-block-evidence-slim-abd5fe`, base `264c1bb` (`main`).
+- Feature directory `specs/004-uat-walkthrough-shape` (from `.specify/feature.json`), branch `claude/uat-block-evidence-slim-abd5fe`, base `9be5658` (`main`).
 - `node`, `grep`, `awk`, `git`. No network or extra packages required.
 - Implementation edits are in the working tree (or committed on the feature branch); the plan artifacts under `specs/004-uat-walkthrough-shape/` are expected and gitignored/untracked until the parent handles them.
 
@@ -118,10 +118,10 @@ grep -R -nE 'inline small PNG/JPEG screenshots that exist' AiNative/docs
 
 ```bash
 node AiNative/scripts/check-doc-links.mjs
-git diff --name-only 264c1bb -- AiNative specs/001-pivs-evidence-bundle/spec.md | sort
-git diff --name-only 264c1bb -- '*.mjs' '*.py' '*.sh' .github
+git diff --name-only 9be5658 -- AiNative specs/001-pivs-evidence-bundle/spec.md | sort
+git diff --name-only 9be5658 -- '*.mjs' '*.py' '*.sh' .github
 git status --porcelain -- '*.mjs' '*.py' '*.sh' .github AiNative | grep '^??'
-git diff 264c1bb -- specs/001-pivs-evidence-bundle/spec.md | grep -E '^[+-][^+-]'
+git diff 9be5658 -- specs/001-pivs-evidence-bundle/spec.md | grep -E '^[+-][^+-]'
 awk '/^## \[Unreleased\]/{f=1} /^## \[0.8.0\]/{f=0} f' AiNative/CHANGELOG.md | grep -nE 'UAT block|Evidence|screenshot'
 ```
 

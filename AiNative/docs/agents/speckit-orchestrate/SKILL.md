@@ -14,12 +14,12 @@ standalone and must not assume any project-specific workflow beyond the
 project's Spec Kit skills and the global skills it names.
 
 ```text
-ready → route-work ─┬─ feature → specify … converge → critic → tester → ship* → pr-review → UAT
-                    ├─ change  → change → tester → ship* → pr-review → UAT
+ready → route-work ─┬─ feature → specify … converge → critic → tester → ship* → pr-review → UAT → merge → adjust
+                    ├─ change  → change → tester → ship* → pr-review → UAT → merge → adjust
                     └─ job     → named skill → ship* (no pr-review, no UAT) → human merge
 ```
 
-Graph string: `ready → route → specify → clarify → plan → tasks → [analyze] → implement ↔ converge → critic → tester → ship → pr-review → uat`
+Graph string: `ready → route → specify → clarify → plan → tasks → [analyze] → implement ↔ converge → critic → tester → ship → pr-review → uat → adjust`
 
 \* `ship` is automatic once validation passes; `keep-local` (alias `no-ship`) opts out. Merge is a
 parent step taken after the operator's UAT pass on the open PR (feature and change paths).
@@ -71,7 +71,7 @@ arguments or in a later reply during specify or clarify. Match case-insensitivel
   `reasoning: my-reviewer-slug`. Never applied to Worker or Validation
   stages.
 - **validation: <task-slug>** — per-profile override for the Validation profile
-  only (`critic`, `tester`, `pr-reviewer`). Must be a slug from the runtime's allowed Task
+  only (`critic`, `tester`, `pr-reviewer`, `adjust`). Must be a slug from the runtime's allowed Task
   model list. Example: `validation: my-validator-slug`. Never applied to
   Worker or Reasoning stages.
 
@@ -85,7 +85,7 @@ worker stages MUST pass explicit `--provider` / `--model` / `--thinking`
 resolved per run from **Model resolution** below (never a skill-pinned value).
 
 The parent is a dispatcher. It MUST NOT execute ready, route, specify, clarify,
-plan, tasks, analyze, implement, converge, change, critic, tester, pr-reviewer,
+plan, tasks, analyze, implement, converge, change, critic, tester, pr-reviewer, adjust,
 or a job skill itself: not by following those skills in this session, not by
 writing their artifacts, not by running `ready-check.sh`, not by editing code
 in-place because context is already loaded.
@@ -147,7 +147,7 @@ Profiles (stage kinds, not model IDs):
 | --- | --- |
 | Reasoning | `ready`, `route`, `specify`, `clarify`, `plan`, `tasks`, `analyze` (host Task: Cursor `generalPurpose` Task, OpenCode subagent equivalent, or Hermes worker session). plan-reviewer when used = Reasoning, same model as plan. |
 | Worker | `implement`, `converge`, `change`, `job` (Pi via `pi-harness`, Antigravity via `antigravity-harness`, Claude via `claude-harness`, or Cursor SDK via `cursor-harness`) |
-| Validation | `critic`, `tester`, `pr-reviewer` (host Task or equivalent, fresh session, validation model — distinct from plan/implement) |
+| Validation | `critic`, `tester`, `pr-reviewer`, `adjust` (host Task or equivalent, fresh session, validation model — distinct from plan/implement) |
 
 Which profile fits which job is the authority of `docs/systems/agentic-system.md`
 §2 Model; this skill only resolves concrete values per profile.
@@ -284,7 +284,7 @@ runtime fallback, or the fallback also cannot be used, STOP
 immediately. Do not continue to the next stage and do not count this as a
 stuck retry. Wait for the user to fix it.
 
-**Validation stages** (`critic`, `tester`, `pr-reviewer`): launch a fresh foreground host
+**Validation stages** (`critic`, `tester`, `pr-reviewer`, `adjust`): launch a fresh foreground host
 Task with the resolved validation model — never continue a plan or implement
 session. Same rules as reasoning stages: check the allowed Task model list,
 never invent a slug, retry only a runtime-defined distinct fallback, and STOP
@@ -312,7 +312,7 @@ user one at a time (relay only; do not score or write the answer into files),
 show the clarify choice report, run the pre-push guards, execute the automatic
 ship (commit, push, PR) once validation passes unless the operator passed
 `keep-local`, park feature/change runs for UAT, merge after a UAT pass, keep a job run
-open until the human merges its PR, enforce stuck policy, and write
+open until the human merges its PR, enforce stuck policy, append `## Metrics`, dispatch adjust, ship adjust outputs, and write
 the finish report. Ship and UAT are parent-only
 operations; workers remain ship-dumb on every path. It MAY read
 worker reports, `git diff --stat`, and `quickstart.md` for that report. It MUST NOT read the
@@ -330,6 +330,7 @@ Before launching a worker, verify (AiNative-first; hosts resolve via symlink/mou
     (Hermes: `/opt/data/mnt/AiNative/docs/agents/speckit-ready/scripts/ready-check.sh`)
   - `<AINATIVE>/docs/agents/route-work/SKILL.md`
   - `<AINATIVE>/docs/agents/change/SKILL.md` (covers `STEP: change` and `STEP: tester`)
+  - `<AINATIVE>/docs/agents/adjust/SKILL.md`
   - `<AINATIVE>/docs/agents/pi-harness/SKILL.md` (Pi worker backend)
   - `<AINATIVE>/docs/agents/antigravity-harness/SKILL.md` (Antigravity SDK worker backend; required when `WORKER: antigravity`)
   - `<AINATIVE>/docs/agents/claude-harness/SKILL.md` (Claude SDK worker backend; required when `WORKER: claude`)
@@ -384,7 +385,7 @@ flowchart TD
   featureReview -->|APPROVE / zero Criticals| featureUat[UAT park]
   featureReview -->|REQUEST CHANGES: Criticals| conv
   featureReview -->|BLOCKED| haltReview[park: Phase 1.5 blocked]
-  featureUat -->|pass| featureDone
+  featureUat -->|pass| featureAdjust[merge + metrics + adjust] --> featureDone
   featureUat -->|fail: record findings, ROUND+1| conv
 
   change -->|SCOPE feature| haltScope[stop: needs feature path]
@@ -397,7 +398,7 @@ flowchart TD
   changeReview -->|APPROVE / zero Criticals| changeUat[UAT park]
   changeReview -->|REQUEST CHANGES: Criticals| change
   changeReview -->|BLOCKED| haltChangeReview[park: Phase 1.5 blocked]
-  changeUat -->|pass| changeDone
+  changeUat -->|pass| changeAdjust[merge + metrics + adjust] --> changeDone
   changeUat -->|fail: record findings, ROUND+1| change
 
   job -->|questions| job
@@ -596,6 +597,7 @@ flowchart TD
     - UAT fail: record the findings and loop back on the same `WORKTREE`, `BRANCH`, and PR:
       feed the findings to converge as `$ARGUMENTS` with the next `ROUND` → `implement ↔ converge`
       → `critic` → `tester` → same-PR ship → `pr-reviewer` → UAT again (see **Ship / UAT**).
+14. **Adjust** — at any terminal stop (see § Adjust), append `## Metrics` then run `## Adjust (parent only)` below.
 
 ### Change path
 
@@ -620,6 +622,7 @@ flowchart TD
    - `REQUEST CHANGES` with `CRITICAL_COUNT ≥ 1` → retry change worker with FINDINGS (no `tasks.md`, no converge) → tester → same-PR ship → re-review.
    - `BLOCKED` → park.
 7. **UAT** — operator exercises the PR through the reply channel in **UAT park and reply** (below): UAT pass triggers the parent merge step (see **Merge**); UAT failure records the findings and loops back on the same `WORKTREE`, `BRANCH`, and PR — a new change worker gets the findings and the next `ROUND` (no `tasks.md`, no converge) → tester → same-PR ship → re-review → UAT again (see **Ship / UAT**). The run completes only after the PR is merged.
+8. **Adjust** — at any terminal stop (see § Adjust), append `## Metrics` then run `## Adjust (parent only)` below.
 
 ### Job path
 
@@ -683,9 +686,12 @@ flowchart TD
 5. **Complete** — report the skill used, the artifacts, and the PR URL when
    published. A job run does not complete at an open PR: park there, and once the
    human merges it, verify `MERGED` (`gh pr view <PR> --json state`), sync the
-   base (see **Merge**), remove the worktree and its branches, and only then
+   base (see **Merge**), remove the worktree and its branches (for feature/change paths, only after Adjust returns — see § Adjust), and only then
    report the run complete. Cards with `parents=[job card]` release on that
-   completion — never on an open PR.
+   completion — never on an open PR. At terminal state, append `## Metrics`; the
+   job path has no per-card Adjust (the orchestrator only routes an explicit
+   `STEP: rollup` job card to `<AINATIVE>/docs/agents/adjust/SKILL.md` —
+   scheduling belongs to the operator or a harness adapter).
 
 ## Ship / UAT (parent only; job skips UAT)
 
@@ -884,7 +890,7 @@ any path.
 Runs only after the operator's UAT pass on the open PR. The UAT pass is the
 single merge approval. The job path never reaches the merge itself: the human
 merges the job PR directly, and the parent then runs the shared post-merge
-follow-up (verify `MERGED`, sync the base, remove the worktree and branches)
+follow-up (verify `MERGED`, sync the base, remove the worktree and branches — on feature/change paths, only after Adjust returns per § Adjust)
 before completing the run.
 
 Before merging, the parent verifies, and halts with the blocker if any check fails:
@@ -904,6 +910,25 @@ then fast-forward the base branch) and releases any successor cards that depend
 on this parent. A parent is done only when its PR is merged. Never mark a parent
 complete at fan-out.
 
+## Adjust (parent only)
+
+Links (never restate here): [feature-loop.md](../../systems/feature-loop.md#per-card-metrics) owns the `## Metrics` schema and `FRICTION` grammar; [adjust/rule.md](../adjust/rule.md) owns the recurrence threshold and merge-target rule.
+
+- **Terminal stop.** A **terminal stop** is a stop after which the run does not continue without a new operator command — `merged`, or a `blocked` / `parked` / `killed` / `abandoned` final status. The UAT park (feature step 13, change step 7) is NOT a terminal stop; Adjust never fires while a PR awaits UAT. A stuck or reopen park IS terminal; if the operator later resumes the run, the next terminal stop gets its own Adjust and the `closed_at` guard prevents double-logging.
+- **Non-blocking & job scope.** Adjust never gates or delays merge and never changes the run's final status; a failed, parked (3 attempts under the stuck policy — record the park as a follow-up item on the completed card), skipped, or unavailable Adjust leaves the merge result and card status untouched and holds no dependent card. Run **exactly one** Adjust per terminal stop (record the `closed_at` timestamp). On the `job` path there is **no** per-card Adjust; the orchestrator only routes a `STEP: rollup` job card to `<AINATIVE>/docs/agents/adjust/SKILL.md` (scheduling belongs to the operator or a harness adapter).
+- **Order per terminal stop (`feature` and `change`):**
+  1. At the terminal stop (after merge: after the base sync; otherwise from the current synced base), the parent creates the `adjust/<card>` branch from the synced base in a fresh worktree (the adjust worktree).
+  2. The parent appends `## Metrics` to the card **before** dispatching Adjust; on an editor host with no board card it writes the stand-in `specs/<flow>/metrics.md` inside the adjust worktree (so it persists for the roll-up).
+  3. The parent dispatches Adjust as a fresh foreground host Task (or equivalent) under the **Validation** profile using `<AINATIVE>/docs/agents/adjust/SKILL.md`, with `cwd` = the adjust worktree and the feature `WORKTREE` path as read-only input for reports and drill-down. On a `merged` stop, the existing post-merge cleanup (feature worktree and branches) runs only after Adjust returns; on a non-merge stop (`blocked`, `parked`, `killed`, `abandoned`) the feature `WORKTREE` and `BRANCH` are kept so the run can resume.
+  4. The parent ships per the Adjust outcome (below). On `ADJUST: no-findings` no PR is opened and no Change card is filed, except that an editor-host Metrics stand-in is still committed and shipped alone so the roll-up can read it.
+  5. The parent removes the adjust worktree after the PR is opened (or, under `keep-local` / no PR, after the local commit); the branch stays until merged or discarded.
+- **Ship & Change cards (`ADJUST: ok`).** The parent (never Adjust) commits and pushes project outputs (`.ainative/learnings.md`, `.ainative/adjust/<YYYY-MM-DD>-<card-id>.md`) on `adjust/<card>`, opens a PR, and files **exactly one Change card per proposal** in `PROPOSALS:` (carrying target, evidence, and intended edit).
+- **Upstream routing (`UPSTREAM:` non-`none`).** Resolve `<AINATIVE>` (`git -C <AINATIVE> rev-parse --show-toplevel`) and execute one route:
+  1. `<AINATIVE>`'s git toplevel is the project repo itself (umbrella layout) — one `adjust/<card>` branch and one PR carry both logs (appending upstream entries to `<AINATIVE>/.ainative/learnings.md`).
+  2. `<AINATIVE>` is a writable git checkout with a pushable remote — create a separate worktree plus short-lived branch `adjust/<project-slug>-<card>` (`<project-slug>` per [adjust/SKILL.md](../adjust/SKILL.md#target-class-routing)) in `<AINATIVE>` (never writing into that checkout's working tree), append upstream entries to `<AINATIVE>/.ainative/learnings.md`, commit, push, and open a PR against AiNative's base.
+  3. Otherwise (read-only mount such as `/opt/data/mnt/AiNative`, no remote, not a git repo, permission error, or push rejection) — keep upstream entries in the project's Adjust artifact under `## Upstream (AiNative)` and file a Change card for the operator to carry them over. Never blocks; outcome remains `ADJUST: ok`.
+- **`keep-local`.** Adjust still runs and writes locally; the parent commits outputs onto the local `adjust/<card>` branch, skips push, PR, and Change cards, and states in its report that Adjust outputs remain on the local `adjust/<card>` branch. None of the upstream routes 1–2 run (no write into `<AINATIVE>`, no worktree there); upstream entries stay in the project artifact's `## Upstream (AiNative)` section as in route 3, but no Change card is filed; everything stays on the local `adjust/<card>` branch.
+
 ## Worker launches
 
 Required `model` on every worker (always pass the resolved value; never omit
@@ -914,7 +939,7 @@ resolution (runtime-owned, no pinned values)** above:
 | --- | --- |
 | ready, route, specify, clarify, plan, tasks, analyze | **Reasoning** — host Task with `model` = resolved Reasoning-profile model (plan-reviewer, when used, pinned to the same model as plan) |
 | implement, converge, change, job | **Worker** — resolved backend (`pi-harness`, `antigravity-harness`, `claude-harness`, or `cursor-harness`) with resolved `--model` (fallback may specify HOST: host Task with fallback model) |
-| critic, tester, pr-reviewer | **Validation** — host Task with `model` = resolved Validation-profile model, fresh session (distinct from Reasoning/Worker when available) |
+| `critic`, `tester`, `pr-reviewer`, `adjust` | **Validation** — host Task with `model` = resolved Validation-profile model, fresh session (distinct from Reasoning/Worker when available) |
 
 Pass the resolved values exactly as resolved. If the resolved value for that
 profile cannot be used, use the runtime's distinct fallback for that profile if one
@@ -947,6 +972,7 @@ prompt:
   - critic: `<AINATIVE>/docs/agents/critic/SKILL.md`
   - tester: `<AINATIVE>/docs/agents/tester/SKILL.md` (or change-path tester via `<AINATIVE>/docs/agents/change/SKILL.md` plus `STEP: tester`)
   - pr-reviewer: `<AINATIVE>/docs/agents/pr-reviewer/SKILL.md`
+  - adjust: `<AINATIVE>/docs/agents/adjust/SKILL.md`
   - change / tester: `<AINATIVE>/docs/agents/change/SKILL.md` plus `STEP`
   - job: the `SKILL_PATH` from route-work (already AiNative-first resolved)
   - feature stages: the project's `REPO_ROOT/.pi/prompts/speckit-<step>.md`
@@ -955,7 +981,8 @@ prompt:
   for `before_specify` (branch/worktree creation only)
 
 Tell each worker to return its compact report in the format below (ready,
-route, change, and tester use the formats in their own skills). Workers read
+route, change, and tester use the formats in their own skills). Every worker compact
+report must end with a `FRICTION:` line (grammar in `docs/systems/feature-loop.md` § Compact reports — emit `FRICTION: none` when clean). Workers read
 specification, plan, and task files from disk; do not paste those files into
 their prompts.
 
@@ -990,6 +1017,7 @@ FLOW_ID: <flow_id>
 ARTIFACTS: <paths produced or updated>
 STATUS: ok | stuck | blocked
 SUMMARY: <one paragraph>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 Implement returns:
@@ -1027,19 +1055,23 @@ SUMMARY: <counts checked; gap-type counts; whether tasks.md was written>
     suggested_source_ref: FR-### or US#/AC#
   ```
 
-Critic returns:
+Critic returns (owner: `<AINATIVE>/docs/agents/critic/SKILL.md`):
 
 ```text
 FLOW_ID: <id>
 CRITIC: PASS | FAIL
 LOOP_BACK: implement | plan | none
-FINDINGS: <none, or one line each: ID | severity | file:line | summary>
+CRITIC_PASS: <n>/3
+FINDINGS: <none, or one line each: ID | severity | class | file:line | summary>
+WARNINGS: <none, or one line each: class | variant | follow-ups.md entry>
+NEW_CLASSES: <none, or the class slugs added to the ledger this pass>
 SUMMARY: <one paragraph>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 - PASS ⇒ `LOOP_BACK: none`.
 - FAIL ⇒ `LOOP_BACK: implement` or `plan`. If findings mix both targets, emit `plan` (parent parks).
-- Finding `ID` values are validator finding IDs (`C1`, …).
+- Finding `ID` values are validator finding IDs (`C1`, …). Every `FINDINGS` line has a `class`.
 - Worker MUST NOT write `tasks.md` or launch tester/ship.
 
 Tester returns:
@@ -1073,6 +1105,21 @@ SUMMARY: <one paragraph>
 - Merge gate remains Critical-only (Warning/Suggestion never change `VERDICT`).
 - Re-review: parent passes previous `REPORT` via `--extra @<previous-review>.md`.
 - Worker MUST NOT ship, merge, write `tasks.md`, or dispatch converge/implement.
+
+Adjust returns (owner: `<AINATIVE>/docs/agents/adjust/SKILL.md`):
+
+```text
+FLOW_ID: <flow id>
+ADJUST: ok | no-findings | blocked
+EVIDENCE_USED: card, reports | card, reports, bundle:<ref> | card
+LEARNINGS: <count appended, or 0>
+UPSTREAM: none | <count in the artifact's ## Upstream (AiNative) section>
+PROPOSALS: <none, or one line each: P<n> | target-class | target ref | merge-target-or-none | evidence-ref>
+ARTIFACT: <path, or none>
+SUMMARY: <one paragraph: what was checked, what survived, what was dropped and why; includes reports seen and friction lines count>
+FRICTION: <none | line per feature-loop.md § Compact reports>
+STATUS: ok | stuck | blocked
+```
 
 ## Scope budget
 
