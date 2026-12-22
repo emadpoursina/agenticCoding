@@ -186,7 +186,8 @@ CI agreement with a tester PASS is **job success on the current PR head** — ar
 
 - Recommended enrolled-project ignores: `specs/*/evidence/` **and** `specs/*/evidence.md`. Evidence stays local/CI-only and is never committed.
 - Bulky traces and videos belong in CI workflow artifacts or local `specs/<flow>/evidence/` directories, never in git history. PR `## Evidence` links (or the named workflow artifact) satisfy bulky-file pointers.
-- API captures MUST redact credentials and `Authorization` tokens before they are written; UI traces and screenshots can contain secrets, so they stay local/CI-only.
+- API captures MUST redact credentials and `Authorization` tokens before they are written; UI traces and videos can contain secrets, so they stay local/CI-only.
+- **Screenshots in PR `## Evidence` (split by repo visibility):** the parent determines the repo's visibility (`gh repo view --json visibility`). In a **private** repo, small PNG/JPEG screenshots (≤ 500 KB per image) may be inlined in PR `## Evidence` directly under the summary line only after the parent checks them for secrets. In a **public** repo, never inline screenshots; use CI artifact links only. Larger images and all traces and videos use CI artifact links.
 - Orchestrator hygiene: restamp local manifest after push with the pushed commit SHA, re-running any HEAD-sensitive validation commands on the pushed SHA so captures match that head, leave the restamp uncommitted on disk, and publish that table in PR `## Evidence` without making a SHA-only follow-up commit (reuse the existing PR; do not invent a second PR).
 
 ### Optional fail-before / pass-after
