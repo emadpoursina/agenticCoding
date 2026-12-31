@@ -157,6 +157,7 @@ Also in `report.json`:
 
 - `reportValid` — `true` only when a `STATUS: ok|stuck|blocked` token was found in the summary
 - `timedOut`, `timeoutMs`, `exitCode`, `signal`, `errorMessage`, `summary`
+- `totalCostUsd`, `numTurns`, `tokenUsage` — run totals added up from the usage Pi reports on each assistant message (`schemaVersion` 3). `numTurns` counts model calls that reported usage. `tokenUsage` keeps Pi's names (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`, `totalTokens`); `totalTokens` includes cache reads. All three are `null` when Pi reported no usage: `--print` runs, and runs where every model call failed. `null` means unknown, never 0.
 
 **Rules:**
 
@@ -226,7 +227,7 @@ The optional drill-down input for the Adjust stage, mapping Pi harness execution
 1. `worker_prompt`: The exact prompt handed to the Pi worker.
 2. `worker_transcript`: Session file located under `~/.pi/agent/sessions/<cwd>/`, pointed at via `--session <path|id>` or `--session-dir <dir>`.
 3. `subagent_transcripts`: List of subagent session files under the session directory.
-4. `usage`: Tokens, cost, and turn counts from Pi `report.json`, or `unknown` where absent.
+4. `usage`: `tokenUsage`, `totalCostUsd`, and `numTurns` from Pi `report.json`, or `unknown` where `null` or absent (reports before `schemaVersion` 3 have no usage; add it up from `message_end` events in `events.jsonl`).
 5. `completeness`: `complete | partial | unavailable` with a one-line reason.
 6. `pointer`: Path or session id passed by the parent and cited as `transcript:<pointer>`.
 
@@ -234,6 +235,7 @@ The optional drill-down input for the Adjust stage, mapping Pi harness execution
 
 - Invoking Pi with `--no-session` leaves no session file on disk, so a bundle can be unavailable by design.
 - A job run that crashes mid-execution may leave a malformed or partial session file.
+- Usage totals cover the assistant messages in the event stream. Tokens Pi spends compacting a session may not appear there.
 
 ### Degrade rule
 

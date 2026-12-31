@@ -20,7 +20,8 @@ since 1.0 (Codemode); `pi-mcp-adapter` is opt-in, not required.
 
 ## Outputs
 
-- `report.json` (`lifecycle` + `workerStatus`/`reportValid`), diff review,
+- `report.json` (`lifecycle` + `workerStatus`/`reportValid` +
+  `totalCostUsd`/`numTurns`/`tokenUsage`, schemaVersion 3), diff review,
   follow-up decision. See [SKILL.md](./SKILL.md).
 
 ## Supporting files
