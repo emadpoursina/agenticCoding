@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SKILL_DIR = Path(__file__).resolve().parent
 WORKER_CONTRACT = SKILL_DIR / "worker-contract.md"
 HEARTBEAT_S = 2.0
@@ -157,6 +157,9 @@ def empty_state(meta: dict[str, Any]) -> dict[str, Any]:
         "signal": None,
         "timedOut": False,
         "timeoutMs": meta.get("timeoutMs"),
+        "totalCostUsd": None,
+        "numTurns": None,
+        "tokenUsage": None,
     }
 
 
@@ -243,6 +246,48 @@ def reconstruct_assistant_text(events_path: Path) -> str | None:
     return None
 
 
+def extract_usage(events_text: str) -> dict[str, Any]:
+    """Run totals from a stream-json log, in the pi-harness field names and meaning.
+
+    Tokens come from the final `result` event, which covers the whole run. agy's own
+    `num_turns` counts user prompts (1 per job), so numTurns counts the steps that
+    report usage, one per model call. agy reports no cost. Runs with no usage, or only
+    zeros (every call failed), stay None: unknown, never 0.
+    """
+    usage: dict[str, Any] | None = None
+    calls = 0
+    for line in events_text.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        body = ev.get(ev.get("event") or "")
+        found = body.get("usage") if isinstance(body, dict) else None
+        if not isinstance(found, dict) or not found.get("total_tokens"):
+            continue
+        if ev["event"] == "result":
+            usage = found
+        elif ev["event"] == "step_update":
+            calls += 1
+    if usage is None:
+        return {"totalCostUsd": None, "numTurns": calls or None, "tokenUsage": None}
+    return {
+        "totalCostUsd": None,
+        "numTurns": calls or None,
+        "tokenUsage": {
+            "input": usage.get("input_tokens"),
+            "output": usage.get("output_tokens"),
+            "cacheRead": usage.get("cache_read_tokens"),
+            "cacheWrite": None,
+            "reasoning": usage.get("thinking_tokens"),
+            # agy's total leaves cache reads out; pi-harness counts them.
+            "totalTokens": usage["total_tokens"] + (usage.get("cache_read_tokens") or 0),
+        },
+    }
+
+
 def build_report(state: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
     summary = extra.get("stdoutText")
     if isinstance(summary, str):
@@ -290,6 +335,9 @@ def build_report(state: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]
         "autoDenied": bool(auto_denied),
         "permissionWarning": perm_warning,
         "errorMessage": clip(error_message, ERROR_MAX),
+        "totalCostUsd": state.get("totalCostUsd"),
+        "numTurns": state.get("numTurns"),
+        "tokenUsage": state.get("tokenUsage"),
         "stderrTail": clip(extra.get("stderrTail"), STDERR_TAIL_MAX),
     }
 
@@ -641,6 +689,7 @@ def run_job(ns: argparse.Namespace) -> int:
         except Exception:
             pass
     raw_stdout = "".join(stdout_text_chunks) if ns.print_mode else ""
+    state.update(extract_usage(raw_events))
 
     auto_denied = check_auto_denied(
         stderr_tail,
@@ -909,6 +958,28 @@ def self_test() -> int:
         assert parse_worker_status(rec3) == "ok"
     finally:
         tmp3.unlink()
+
+    # Usage: totals from the result event, turns from steps, unknown stays None
+    def ev_line(kind: str, total: int, cache: int = 0) -> str:
+        u = {"input_tokens": total - 1, "output_tokens": 1, "thinking_tokens": 1,
+             "cache_read_tokens": cache, "total_tokens": total}
+        return json.dumps({"event": kind, kind: {"usage": u if total else dict.fromkeys(u, 0), "num_turns": 1}})
+
+    steps = [ev_line("step_update", 10, 5), ev_line("step_update", 20)]
+    st_use = empty_state({"jobName": "use", "runId": "r", "runDir": "/tmp"})
+    st_use.update(extract_usage("\n".join([*steps, "{bad json", "null", ev_line("result", 30, 5)])))
+    rep_use = build_report(st_use, {"stdoutText": "STATUS: ok"})
+    assert rep_use["schemaVersion"] == 2
+    assert rep_use["numTurns"] == 2
+    assert rep_use["totalCostUsd"] is None
+    assert rep_use["tokenUsage"] == {
+        "input": 29, "output": 1, "cacheRead": 5, "cacheWrite": None, "reasoning": 1, "totalTokens": 35,
+    }
+    unknown = {"totalCostUsd": None, "numTurns": None, "tokenUsage": None}
+    assert extract_usage("") == unknown
+    assert extract_usage(ev_line("result", 0)) == unknown
+    # Killed before the result event: calls are known, token totals are not
+    assert extract_usage("\n".join(steps)) == {**unknown, "numTurns": 2}
 
     print("SELFTEST: ok")
     return 0

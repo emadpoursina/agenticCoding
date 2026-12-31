@@ -224,7 +224,13 @@ Two layers — do not conflate them:
 | **Worker STATUS** | `report.json` → `workerStatus` | `ok`, `stuck`, `blocked`, or `null` | Claim parsed from assistant text |
 
 Also in `report.json`: `reportValid`, `timedOut`, `timeoutMs`, `exitCode`,
-`errorMessage`, `summary`.
+`errorMessage`, `summary`, and run usage (`schemaVersion` 2):
+
+- `tokenUsage`: run totals from the final `result` event, in the `pi-harness` field names (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`, `totalTokens`). `totalTokens` includes cache reads, which `agy`'s own total leaves out. `cacheWrite` is always `null` (not reported).
+- `numTurns`: model calls that reported usage, not `agy`'s `num_turns` (user prompts, 1 per job).
+- `totalCostUsd`: always `null`; `agy` reports no cost.
+
+`null` means unknown, never 0: `--print` runs, and runs where every model call failed. A run killed before its `result` event has `numTurns` but no `tokenUsage`. With `--conversation-id`, it is not verified whether `agy` counts earlier runs of the conversation again, so do not add up resumed runs.
 
 Exit code 0 / `lifecycle=completed` means the `agy` process exited 0 — **not** that
 the job succeeded. Always read `reportValid` and `workerStatus`.
