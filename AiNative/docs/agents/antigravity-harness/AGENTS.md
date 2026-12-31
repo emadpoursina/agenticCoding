@@ -24,7 +24,8 @@ PATH and successful `agy models`.
 
 ## Outputs
 
-- `report.json` (`lifecycle` + `workerStatus`/`reportValid`), diff review,
+- `report.json` (`lifecycle` + `workerStatus`/`reportValid` +
+  `totalCostUsd`/`numTurns`/`tokenUsage`, schemaVersion 2), diff review,
   follow-up decision. See [SKILL.md](./SKILL.md).
 
 ## Supporting files

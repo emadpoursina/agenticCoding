@@ -31,6 +31,7 @@
 - Cursor: `learn` linked into `~/.cursor/skills/` (and `/learn` slash command) via `link-host-skills.sh`.
 
 ### Changed
+- `antigravity-harness`: `report.json` and `status.json` gain `tokenUsage` and `numTurns` (`schemaVersion` 2), in the same field names and meaning as `pi-harness`. `totalCostUsd` is present but always `null`, because `agy` reports no cost.
 - `FRICTION:` lines are now usable from any project: `speckit-orchestrate` copies the friction grammar into every worker prompt instead of pointing at a file the worker cannot open, every report template (including `ready` and `route-work`) carries the line, and a missing or malformed line never triggers a relaunch.
 - `pi-harness`: `report.json` and `status.json` gain `totalCostUsd`, `numTurns`, and `tokenUsage` (`schemaVersion` 3), added up from the usage Pi reports per message; `null` when Pi reported none (`--print`, or every model call failed). Card metrics no longer have to record Pi tokens and cost as `unknown`.
 - PIVS → PIVSA: renamed the methodology loop across system and agent documentation (`## PIVSA mapping` heading, `#pivsa-mapping` inbound links, and graph string `… → pr-review → uat → adjust`).
