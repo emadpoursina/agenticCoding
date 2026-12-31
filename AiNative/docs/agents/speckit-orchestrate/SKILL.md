@@ -977,12 +977,20 @@ prompt:
   - job: the `SKILL_PATH` from route-work (already AiNative-first resolved)
   - feature stages: the project's `REPO_ROOT/.pi/prompts/speckit-<step>.md`
     (legacy fallback: `REPO_ROOT/.cursor/skills/speckit-<step>/SKILL.md`)
+- the friction grammar: copy the grammar line, the `none` rule, and the bullets
+  from `<AINATIVE>/docs/systems/feature-loop.md` § Friction grammar into the
+  prompt as written. A worker running in another project cannot open that file
+  from its cwd, and a paraphrase such as "none or one line" loses the target
+  classes
 - specify after ready: the `FLOW_ID` + `BRANCH` + `WORKTREE` precedence rule
   for `before_specify` (branch/worktree creation only)
 
 Tell each worker to return its compact report in the format below (ready,
 route, change, and tester use the formats in their own skills). Every worker compact
-report must end with a `FRICTION:` line (grammar in `docs/systems/feature-loop.md` § Compact reports — emit `FRICTION: none` when clean). Workers read
+report must end with a `FRICTION:` line (grammar in `<AINATIVE>/docs/systems/feature-loop.md` § Compact reports — emit `FRICTION: none` when clean).
+A missing or malformed `FRICTION:` line is never a stuck attempt and never a
+reason to relaunch: keep the report as returned, do not fill the line in for the
+worker, and let Adjust count a missing line as unknown. Workers read
 specification, plan, and task files from disk; do not paste those files into
 their prompts.
 
@@ -998,6 +1006,7 @@ CHECKS:
 - [required] speckit-layout: pass|fail — <note>
 FIXES:
 - <only when blocked>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 Route returns:
@@ -1008,6 +1017,7 @@ ROUTE: feature | change | job
 SKILL: <skill name, or none>
 SKILL_PATH: <absolute path, or none>
 WHY: <one or two sentences>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 Feature stages and job return:
@@ -1029,6 +1039,7 @@ TASKS_DONE: <ids or "unknown">
 TASKS_OPEN: <ids or "none">
 BLOCKER: <none or one paragraph>
 SUMMARY: <what was implemented; files touched; tests and result>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 Converge returns:
@@ -1042,6 +1053,7 @@ PHASE_APPENDED: <none or "Phase N">
 TASKS_APPENDED: <none or new task IDs>
 BLOCKER: <none or one paragraph>
 SUMMARY: <counts checked; gap-type counts; whether tasks.md was written>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 - Source-refs in FINDINGS / appended tasks: spec/plan/constitution only (`FR-###`, `US#/AC#`, `plan: …`, `Constitution …`).
@@ -1083,6 +1095,7 @@ LOOP_BACK: implement | plan | none
 EVIDENCE: specs/<flow>/evidence.md
 FINDINGS: <none, or one line each: flow-id | problem | fix needed>
 SUMMARY: <one paragraph>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 - PASS ⇒ `LOOP_BACK: none`.
@@ -1098,6 +1111,7 @@ CRITICAL_COUNT: <integer>
 CRITICALS: <none, or one line each: ID | file:line | trigger | summary>
 REPORT: <path to the full markdown report>
 SUMMARY: <one paragraph>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
 
 - `VERDICT: REQUEST CHANGES` with `CRITICAL_COUNT: 0` is routed as APPROVE for the loop.

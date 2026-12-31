@@ -86,4 +86,5 @@ ROUTE: feature | change | job
 SKILL: <skill name, or none>
 SKILL_PATH: <absolute path to SKILL.md, or none>
 WHY: <one or two sentences>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```

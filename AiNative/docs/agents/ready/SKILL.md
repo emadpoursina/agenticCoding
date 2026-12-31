@@ -226,7 +226,10 @@ CHECKS:
 - [required] worktree-setup: pass|fail — <outcome; never command stdout/stderr>
 FIXES:
 - <only when blocked>
+FRICTION: <none | line per feature-loop.md § Compact reports>
 ```
+
+The worker adds the `FRICTION:` line after the script output, as the last line.
 
 No `FEATURE_DIR`. `BRANCH` is the git branch name only; specify owns the spec
 directory independently. `WORKTREE` is printed only on `READY: ok`: the
