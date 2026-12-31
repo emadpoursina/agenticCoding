@@ -31,6 +31,7 @@
 - Cursor: `learn` linked into `~/.cursor/skills/` (and `/learn` slash command) via `link-host-skills.sh`.
 
 ### Changed
+- `pi-harness`: `report.json` and `status.json` gain `totalCostUsd`, `numTurns`, and `tokenUsage` (`schemaVersion` 3), added up from the usage Pi reports per message; `null` when Pi reported none (`--print`, or every model call failed). Card metrics no longer have to record Pi tokens and cost as `unknown`.
 - PIVS → PIVSA: renamed the methodology loop across system and agent documentation (`## PIVSA mapping` heading, `#pivsa-mapping` inbound links, and graph string `… → pr-review → uat → adjust`).
 - Worker report contracts: required `FRICTION:` line in every worker's compact report (`FRICTION: <target-class> | <one-sentence observation> | <evidence-reference>`) with `FRICTION: none` as clean default; grammar stated once in `feature-loop.md` § Compact reports.
 - Learnings-vs-rules separation: findings logged to `.ainative/learnings.md`; rule proposals require recurrence on ≥ 2 distinct cards and must name an existing rule merge target to rewrite or replace (additive-only rule edits rejected).

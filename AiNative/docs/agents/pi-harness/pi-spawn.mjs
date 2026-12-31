@@ -26,7 +26,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SKILL_DIR = dirname(fileURLToPath(import.meta.url));
 const WORKER_CONTRACT = join(SKILL_DIR, "worker-contract.md");
 const HEARTBEAT_MS = 2000;
@@ -234,7 +234,33 @@ function emptyState(meta) {
     signal: null,
     timedOut: false,
     timeoutMs: meta.timeoutMs ?? null,
+    totalCostUsd: null,
+    numTurns: null,
+    tokenUsage: null,
   };
+}
+
+const TOKEN_FIELDS = ["input", "output", "cacheRead", "cacheWrite", "reasoning", "totalTokens"];
+
+/**
+ * Add one assistant message's usage to the run totals. Pi reports usage per
+ * message, with no run total. Failed calls carry all-zero usage: skip them, so
+ * a run with no usage data stays null (unknown) instead of reading as 0.
+ */
+function addUsage(state, usage) {
+  if (!usage || typeof usage !== "object") return;
+  if (!TOKEN_FIELDS.some((f) => usage[f] > 0)) return;
+  state.numTurns = (state.numTurns ?? 0) + 1;
+  const totals = { ...state.tokenUsage };
+  for (const f of TOKEN_FIELDS) {
+    totals[f] = Number.isFinite(usage[f]) ? (totals[f] ?? 0) + usage[f] : totals[f] ?? null;
+  }
+  state.tokenUsage = totals;
+  const cost = usage.cost?.total;
+  if (Number.isFinite(cost)) {
+    // Rounded to drop floating-point noise from the summing.
+    state.totalCostUsd = Number(((state.totalCostUsd ?? 0) + cost).toFixed(8));
+  }
 }
 
 function enrich(state) {
@@ -337,6 +363,7 @@ function applyEvent(state, ev) {
   if (ev.type === "message_end") {
     const msg = ev.message;
     if (msg && msg.role === "assistant") {
+      addUsage(state, msg.usage);
       state._lastAssistant = {
         text: assistantText(msg),
         stopReason: typeof msg.stopReason === "string" ? msg.stopReason : null,
@@ -434,6 +461,9 @@ function buildReport(state, extra) {
     reportValid,
     stopReason: a?.stopReason ?? null,
     errorMessage: clip(errorMessage, ERROR_MAX),
+    totalCostUsd: state.totalCostUsd ?? null,
+    numTurns: state.numTurns ?? null,
+    tokenUsage: state.tokenUsage ?? null,
     stderrTail: extra.stderrTail ? clip(extra.stderrTail, STDERR_TAIL_MAX) : null,
   };
 }
@@ -801,6 +831,33 @@ function selfTest() {
   const timed = buildReport(state, {});
   assert(timed.lifecycle === "timed_out", "timed_out lifecycle in report");
   assert(timed.timedOut === true, "timedOut flag");
+
+  const usageState = emptyState({ jobName: "usage", runId: "r2", runDir: "/tmp/x", print: false });
+  const endMsg = (role, usage) =>
+    applyEvent(usageState, { type: "message_end", message: { role, stopReason: "stop", content: [], usage } });
+  endMsg("assistant", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { total: 0 } });
+  const noUsage = buildReport(usageState, {});
+  assert(
+    noUsage.tokenUsage === null && noUsage.totalCostUsd === null && noUsage.numTurns === null,
+    "failed calls leave usage unknown, not 0",
+  );
+  const first = { input: 10, output: 2, cacheRead: 5, cacheWrite: 0, reasoning: 1, totalTokens: 17, cost: { total: 0.1 } };
+  endMsg("assistant", first);
+  endMsg("assistant", { input: 20, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 23, cost: { total: 0.2 } });
+  endMsg("user", { input: 999, totalTokens: 999, cost: { total: 9 } });
+  // agent_end repeats every message; its usage must not be counted again.
+  applyEvent(usageState, { type: "agent_end", messages: [{ role: "assistant", content: [], usage: first }] });
+  const used = buildReport(usageState, {});
+  assert(used.schemaVersion === 3, "schemaVersion is 3");
+  assert(used.numTurns === 2, "numTurns counts model calls with usage");
+  assert(used.totalCostUsd === 0.3, "cost summed without float noise");
+  assert(
+    used.tokenUsage.input === 30 && used.tokenUsage.output === 5 && used.tokenUsage.totalTokens === 40,
+    "tokens summed once",
+  );
+  assert(used.tokenUsage.reasoning === 1, "missing token field keeps earlier total");
+  endMsg("assistant", { input: 1, totalTokens: 1 });
+  assert(buildReport(usageState, {}).totalCostUsd === 0.3, "missing cost does not break the total");
 
   console.log("self-test ok");
 }
